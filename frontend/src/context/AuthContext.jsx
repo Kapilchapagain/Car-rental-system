@@ -1,27 +1,105 @@
 
-import { createContext, useContext, useState } from 'react'
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect
+} from 'react'
+
 import api from '../utils/api'
 
 const AuthContext = createContext()
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    try {
-      return JSON.parse(sessionStorage.getItem('user'))
-    } catch {
-      return null
+  const [user, setUser] = useState(null)
+
+  const [authLoading, setAuthLoading] = useState(
+    () => Boolean(sessionStorage.getItem('token'))
+  )
+
+  // ============================================
+  // VERIFY EXISTING SESSION
+  // ============================================
+
+  useEffect(() => {
+    let active = true
+
+    async function verifySession() {
+      const token = sessionStorage.getItem('token')
+
+      // No saved token
+      if (!token) {
+        sessionStorage.removeItem('user')
+        setAuthLoading(false)
+        return
+      }
+
+      try {
+        // Verify token and get latest user information
+        const { data } = await api.get('/auth/me')
+
+        if (!active) return
+
+        setUser(data)
+
+        // Update stored user information
+        sessionStorage.setItem(
+          'user',
+          JSON.stringify(data)
+        )
+
+      } catch (error) {
+        if (!active) return
+
+        console.error(
+          'Session verification failed:',
+          error.message
+        )
+
+        // Clear invalid or expired sessions
+        if (error.response?.status === 401) {
+          sessionStorage.removeItem('token')
+          sessionStorage.removeItem('user')
+        }
+
+        setUser(null)
+
+      } finally {
+        if (active) {
+          setAuthLoading(false)
+        }
+      }
     }
-  })
+
+    verifySession()
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // ============================================
+  // LOGIN
+  // ============================================
 
   async function login(email, password) {
-    const { data } = await api.post('/auth/login', { email, password })
+    const { data } = await api.post('/auth/login', {
+      email,
+      password
+    })
 
     sessionStorage.setItem('token', data.token)
     sessionStorage.setItem('user', JSON.stringify(data))
 
     setUser(data)
+    setAuthLoading(false)
+
     return data
   }
+
+  // ============================================
+  // REGISTER
+  // ============================================
 
   async function register(name, email, password) {
     const { data } = await api.post('/auth/register', {
@@ -34,19 +112,40 @@ export function AuthProvider({ children }) {
     sessionStorage.setItem('user', JSON.stringify(data))
 
     setUser(data)
+    setAuthLoading(false)
+
     return data
   }
+
+  // ============================================
+  // LOGOUT
+  // ============================================
 
   function logout() {
     sessionStorage.removeItem('token')
     sessionStorage.removeItem('user')
+
     setUser(null)
+    setAuthLoading(false)
   }
+
+  // ============================================
+  // USER ROLE
+  // ============================================
 
   const isAdmin = user?.role === 'admin'
 
   return (
-    <AuthContext.Provider value={{ user, login, register, logout, isAdmin }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        login,
+        register,
+        logout,
+        isAdmin,
+        authLoading
+      }}
+    >
       {children}
     </AuthContext.Provider>
   )

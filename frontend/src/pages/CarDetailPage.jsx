@@ -1,8 +1,8 @@
-
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import api from '../utils/api'
 import { useCart } from '../context/CartContext'
+import { useAuth } from '../context/AuthContext'
 
 const formatPrice = (price) =>
   `Rs. ${Number(price || 0).toLocaleString('en-IN')}`
@@ -10,7 +10,11 @@ const formatPrice = (price) =>
 export default function CarDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+
   const { addToCart } = useCart()
+  const { user } = useAuth()
+
+  const isAdmin = user?.role === 'admin'
 
   const [car, setCar] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -185,30 +189,32 @@ export default function CarDetailPage() {
 
             </div>
 
-            {/* Actions */}
+            {/* Customer Actions - Hidden for Admin */}
 
-            <div className="flex gap-3">
+            {!isAdmin && (
+              <div className="flex gap-3">
 
-              <button
-                disabled={!car.inStock}
-                onClick={() => {
-                  addToCart(car)
-                  navigate('/checkout')
-                }}
-                className="flex-1 bg-red-600 hover:bg-red-700 disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl transition-colors"
-              >
-                Book Now
-              </button>
+                <button
+                  disabled={!car.inStock}
+                  onClick={() => {
+                    addToCart(car)
+                    navigate('/checkout')
+                  }}
+                  className="flex-1 bg-red-600 hover:bg-red-700 disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl transition-colors"
+                >
+                  Book Now
+                </button>
 
-              <button
-                disabled={!car.inStock}
-                onClick={() => addToCart(car)}
-                className="flex-1 border-2 border-red-600 text-red-600 hover:bg-red-50 disabled:border-gray-300 disabled:text-gray-400 font-bold py-3 rounded-xl transition-colors"
-              >
-                Add to Cart
-              </button>
+                <button
+                  disabled={!car.inStock}
+                  onClick={() => addToCart(car)}
+                  className="flex-1 border-2 border-red-600 text-red-600 hover:bg-red-50 disabled:border-gray-300 disabled:text-gray-400 font-bold py-3 rounded-xl transition-colors"
+                >
+                  Add to Cart
+                </button>
 
-            </div>
+              </div>
+            )}
 
           </div>
 

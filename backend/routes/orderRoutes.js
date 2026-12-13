@@ -3,19 +3,34 @@ const router = require('express').Router()
 const c = require('../controllers/orderController')
 const { protect, adminOnly } = require('../middleware/auth')
 
-// User routes
+// ============================================
+// USER ROUTES
+// ============================================
 
-// Create new order
+// Create new rental order
 router.post('/', protect, c.create)
 
 // Verify eSewa payment
 router.post('/verify-esewa', protect, c.verifyEsewa)
 
+// Verify Khalti payment
+router.post('/verify-khalti', protect, c.verifyKhalti)
+
 // Get logged-in user's orders
 router.get('/myorders', protect, c.getMyOrders)
 
 
-// Admin routes
+// ============================================
+// ADMIN ROUTES
+// ============================================
+
+// Dashboard statistics
+router.get(
+  '/dashboard-stats',
+  protect,
+  adminOnly,
+  c.getDashboardStats
+)
 
 // Get all orders
 router.get('/', protect, adminOnly, c.getAll)

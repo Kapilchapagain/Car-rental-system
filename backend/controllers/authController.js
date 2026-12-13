@@ -1,25 +1,137 @@
-// backend/controllers/authController.js
-const jwt  = require('jsonwebtoken')
+
+const jwt = require('jsonwebtoken')
 const User = require('../models/User')
 
-const sign = (id) => jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '7d' })
-const fmt  = (u, token) => ({ _id: u._id, name: u.name, email: u.email, role: u.role, token })
+// ============================================
+// GENERATE JWT TOKEN
+// ============================================
+
+const sign = (id) => {
+  if (!process.env.JWT_SECRET) {
+    throw new Error('JWT_SECRET is not configured')
+  }
+
+  return jwt.sign(
+    { id },
+    process.env.JWT_SECRET,
+    { expiresIn: '7d' }
+  )
+}
+
+
+// ============================================
+// FORMAT USER RESPONSE
+// ============================================
+
+const formatUser = (user) => ({
+  _id: user._id,
+  name: user.name,
+  email: user.email,
+  role: user.role
+})
+
+const formatAuthResponse = (user) => ({
+  ...formatUser(user),
+  token: sign(user._id)
+})
+
+
+// ============================================
+// REGISTER NEW USER
+// ============================================
 
 exports.register = async (req, res) => {
   try {
-    const { name, email, password } = req.body
-    if (await User.findOne({ email })) return res.status(400).json({ message: 'Email already registered' })
-    const user = await User.create({ name, email, password })
-    res.status(201).json(fmt(user, sign(user._id)))
-  } catch (e) { res.status(500).json({ message: e.message }) }
+    const { name, email, password } = req.body || {}
+
+    // Validate input
+    if (
+      typeof name !== 'string' ||
+      typeof email !== 'string' ||
+      typeof password !== 'string' ||
+      !name.trim() ||
+      !email.trim() ||
+      !password
+    ) {
+      return res.status(400).json({
+        message: 'Name, email and password are required'
+      })
+    }
+
+    const normalizedName = name.trim()
+    const normalizedEmail = email.trim().toLowerCase()
+
+    // Basic email validation
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+    if (!emailPattern.test(normalizedEmail)) {
+      return res.status(400).json({
+        message: 'Please enter a valid email address'
+      })
+    }
+
+    if (password.length < 6) {
+      return res.status(400).json({
+        message: 'Password must contain at least 6 characters'
+      })
+    }
+
+    // Check existing user
+    const existingUser = await User.findOne({
+      email: normalizedEmail
+    })
+
+    if (existingUser) {
+      return res.status(400).json({
+        message: 'Email already registered'
+      })
+    }
+
+    // Always create a normal user.
+    // Never accept the role from the registration request.
+    const user = await User.create({
+      name: normalizedName,
+      email: normalizedEmail,
+      password,
+      role: 'user'
+    })
+
+    return res.status(201).json(
+      formatAuthResponse(user)
+    )
+
+  } catch (error) {
+    // Handle duplicate email race condition
+    if (error.code === 11000) {
+      return res.status(400).json({
+        message: 'Email already registered'
+      })
+    }
+
+    console.error('Registration error:', error.message)
+
+    return res.status(500).json({
+      message: 'Registration failed. Please try again.'
+    })
+  }
 }
+
+
+// ============================================
+// LOGIN USER
+// ============================================
 
 exports.login = async (req, res) => {
   try {
-    const { email, password } = req.body
+    const { email, password } = req.body || {}
 
     // Validate input
-    if (!email || !password) {
+    if (
+      typeof email !== 'string' ||
+      typeof password !== 'string' ||
+      !email.trim() ||
+      !password
+    ) {
       return res.status(400).json({
         message: 'Email and password are required'
       })
@@ -31,8 +143,6 @@ exports.login = async (req, res) => {
     })
 
     if (!user) {
-      console.log('Login failed: User not found')
-
       return res.status(401).json({
         message: 'Invalid email or password'
       })
@@ -41,28 +151,31 @@ exports.login = async (req, res) => {
     // Compare password
     const isMatch = await user.matchPassword(password)
 
-    console.log('User found:', user.email)
-    console.log('Password matched:', isMatch)
-    console.log('User role:', user.role)
-
     if (!isMatch) {
       return res.status(401).json({
         message: 'Invalid email or password'
       })
     }
 
-    // Generate token
-    const token = sign(user._id)
-
-    res.json(fmt(user, token))
+    // Generate JWT token
+    return res.json(
+      formatAuthResponse(user)
+    )
 
   } catch (error) {
     console.error('Login error:', error.message)
 
-    res.status(500).json({
-      message: error.message
+    return res.status(500).json({
+      message: 'Login failed. Please try again.'
     })
   }
 }
 
-exports.getMe = (req, res) => res.json(req.user)
+
+// ============================================
+// GET CURRENT LOGGED-IN USER
+// ============================================
+
+exports.getMe = (req, res) => {
+  return res.json(formatUser(req.user))
+}

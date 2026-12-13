@@ -2,18 +2,22 @@
 const mongoose = require('mongoose')
 
 const orderSchema = new mongoose.Schema({
+
+  // Customer
   user: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
     required: true
   },
 
+  // Rental vehicles
   items: [{
     car: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Car',
       required: true
     },
+
     price: {
       type: Number,
       required: true
@@ -43,12 +47,19 @@ const orderSchema = new mongoose.Schema({
     required: true
   },
 
+  // Booking status
   status: {
     type: String,
-    enum: ['pending', 'confirmed', 'completed', 'cancelled'],
+    enum: [
+      'pending',
+      'confirmed',
+      'completed',
+      'cancelled'
+    ],
     default: 'pending'
   },
 
+  // Customer address
   shippingAddress: {
     address: String,
     city: String,
@@ -57,34 +68,57 @@ const orderSchema = new mongoose.Schema({
     phone: String
   },
 
+  // Payment method
   paymentMethod: {
     type: String,
     enum: ['esewa', 'khalti', 'cod'],
     required: true
   },
 
+  // Payment status
   paymentStatus: {
     type: String,
-    enum: ['pending', 'paid', 'failed', 'refunded'],
+    enum: [
+      'pending',
+      'paid',
+      'failed',
+      'refunded'
+    ],
     default: 'pending'
   },
 
+  // Transaction ID
   transactionId: {
     type: String,
     default: null
   },
 
+  // Khalti payment identifier
+  pidx: {
+    type: String,
+    default: null
+  },
+
+  // Payment gateway reference
   gatewayReference: {
     type: String,
     default: null
   },
 
+  // Payment gateway
   paymentGateway: {
     type: String,
     enum: ['esewa', 'khalti', null],
     default: null
+  },
+
+  // Online payment reservation expiry
+  reservationExpiresAt: {
+    type: Date,
+    default: null
   }
 
 }, { timestamps: true })
+
 
 module.exports = mongoose.model('Order', orderSchema)

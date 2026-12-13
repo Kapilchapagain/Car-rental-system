@@ -1,6 +1,13 @@
 
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import {
+  Smartphone,
+  Wallet,
+  Banknote,
+  CheckCircle
+} from 'lucide-react'
+
 import { useCart } from '../context/CartContext'
 import { useAuth } from '../context/AuthContext'
 import api from '../utils/api'
@@ -51,7 +58,7 @@ export default function CheckoutPage() {
     zip: '',
     rentalStartDate: '',
     rentalEndDate: '',
-    payMethod: 'esewa'
+    payMethod: 'khalti'
   })
 
   // Daily rental price of all selected vehicles
@@ -78,7 +85,10 @@ export default function CheckoutPage() {
     }))
   }
 
-  // Validate customer details and rental dates
+  // ============================================
+  // VALIDATE CUSTOMER DETAILS
+  // ============================================
+
   function continueToPayment() {
     const requiredFields = [
       'firstName',
@@ -98,7 +108,9 @@ export default function CheckoutPage() {
     )
 
     if (missingField) {
-      setError('Please complete all details and select your rental dates.')
+      setError(
+        'Please complete all details and select your rental dates.'
+      )
       return
     }
 
@@ -121,7 +133,80 @@ export default function CheckoutPage() {
     setStep(2)
   }
 
-  // Create order and process payment
+  // ============================================
+  // ESEWA PAYMENT REDIRECTION
+  // ============================================
+
+  function redirectToEsewa(payment) {
+    if (
+      !payment ||
+      payment.gateway !== 'esewa' ||
+      !payment.paymentUrl ||
+      !payment.fields
+    ) {
+      throw new Error('Invalid eSewa payment information.')
+    }
+
+    const paymentForm = document.createElement('form')
+
+    paymentForm.method = 'POST'
+    paymentForm.action = payment.paymentUrl
+    paymentForm.target = '_self'
+    paymentForm.style.display = 'none'
+
+    Object.entries(payment.fields).forEach(([key, value]) => {
+      const input = document.createElement('input')
+
+      input.type = 'hidden'
+      input.name = key
+      input.value = String(value)
+
+      paymentForm.appendChild(input)
+    })
+
+    document.body.appendChild(paymentForm)
+
+    paymentForm.submit()
+  }
+
+  // ============================================
+  // KHALTI PAYMENT REDIRECTION
+  // ============================================
+
+  function redirectToKhalti(payment) {
+    if (
+      !payment ||
+      payment.gateway !== 'khalti' ||
+      !payment.pidx ||
+      !payment.paymentUrl
+    ) {
+      throw new Error('Invalid Khalti payment information.')
+    }
+
+    // Validate the returned payment URL
+    const paymentUrl = new URL(payment.paymentUrl)
+
+    const allowedHosts = [
+      'test-pay.khalti.com',
+      'pay.khalti.com'
+    ]
+
+    if (
+      paymentUrl.protocol !== 'https:' ||
+      !allowedHosts.includes(paymentUrl.hostname)
+    ) {
+      throw new Error('Invalid Khalti payment URL.')
+    }
+
+    // Do not clear cart here.
+    // Clear it only after backend payment verification.
+    window.location.assign(paymentUrl.toString())
+  }
+
+  // ============================================
+  // CREATE ORDER AND PROCESS PAYMENT
+  // ============================================
+
   async function placeOrder() {
     if (loading) return
 
@@ -129,6 +214,10 @@ export default function CheckoutPage() {
     setError('')
 
     try {
+      if (cartItems.length === 0) {
+        throw new Error('Your cart is empty.')
+      }
+
       const orderData = {
         items: cartItems.map(car => ({
           car: car._id
@@ -148,51 +237,36 @@ export default function CheckoutPage() {
         paymentMethod: form.payMethod
       }
 
-      const { data } = await api.post('/orders', orderData)
+      const { data } = await api.post(
+        '/orders',
+        orderData
+      )
 
+      // ========================================
       // CASH ON DELIVERY
+      // ========================================
+
       if (form.payMethod === 'cod') {
         clearCart()
         setStep(3)
         return
       }
 
+      // ========================================
+      // KHALTI PAYMENT
+      // ========================================
+
+      if (form.payMethod === 'khalti') {
+        redirectToKhalti(data.payment)
+        return
+      }
+
+      // ========================================
       // ESEWA PAYMENT
+      // ========================================
+
       if (form.payMethod === 'esewa') {
-        const payment = data.payment
-
-        if (
-          !payment ||
-          payment.gateway !== 'esewa' ||
-          !payment.paymentUrl ||
-          !payment.fields
-        ) {
-          throw new Error('Invalid eSewa payment information.')
-        }
-
-        // Create payment form
-        const paymentForm = document.createElement('form')
-
-        paymentForm.method = 'POST'
-        paymentForm.action = payment.paymentUrl
-        paymentForm.target = '_self'
-        paymentForm.style.display = 'none'
-
-        Object.entries(payment.fields).forEach(([key, value]) => {
-          const input = document.createElement('input')
-
-          input.type = 'hidden'
-          input.name = key
-          input.value = String(value)
-
-          paymentForm.appendChild(input)
-        })
-
-        document.body.appendChild(paymentForm)
-
-        // Redirect to eSewa
-        paymentForm.submit()
-
+        redirectToEsewa(data.payment)
         return
       }
 
@@ -209,11 +283,15 @@ export default function CheckoutPage() {
     }
   }
 
-  // Empty cart
+  // ============================================
+  // EMPTY CART
+  // ============================================
+
   if (cartItems.length === 0 && step !== 3) {
     return (
       <main className="pt-16 min-h-screen flex items-center justify-center bg-gray-50">
         <div className="text-center">
+
           <p className="text-xl font-bold text-gray-700 mb-4">
             Your cart is empty
           </p>
@@ -224,31 +302,23 @@ export default function CheckoutPage() {
           >
             Browse Cars
           </button>
+
         </div>
       </main>
     )
   }
 
-  // COD Success screen
+  // ============================================
+  // COD SUCCESS SCREEN
+  // ============================================
+
   if (step === 3) {
     return (
       <main className="pt-16 min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="bg-white rounded-3xl p-10 text-center max-w-md shadow-xl">
 
           <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
-            <svg
-              className="w-10 h-10 text-green-600"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2.5}
-                d="M5 13l4 4L19 7"
-              />
-            </svg>
+            <CheckCircle className="w-10 h-10 text-green-600" />
           </div>
 
           <h2 className="text-2xl font-black text-gray-900 mb-2">
@@ -281,10 +351,15 @@ export default function CheckoutPage() {
             </button>
 
           </div>
+
         </div>
       </main>
     )
   }
+
+  // ============================================
+  // MAIN CHECKOUT PAGE
+  // ============================================
 
   return (
     <main className="pt-16 min-h-screen bg-gray-50">
@@ -345,13 +420,16 @@ export default function CheckoutPage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
 
-          {/* Checkout Form */}
+          {/* CHECKOUT FORM */}
 
           <div className="lg:col-span-2">
 
-            {/* STEP 1: DETAILS */}
+            {/* ================================== */}
+            {/* STEP 1: CUSTOMER DETAILS */}
+            {/* ================================== */}
 
             {step === 1 && (
+
               <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
 
                 <h2 className="text-lg font-bold text-gray-900 mb-6">
@@ -410,6 +488,7 @@ export default function CheckoutPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
                   <div>
+
                     <label className="block text-xs font-semibold text-gray-600 mb-1.5">
                       Pickup Date
                     </label>
@@ -436,9 +515,11 @@ export default function CheckoutPage() {
                       }}
                       className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
                     />
+
                   </div>
 
                   <div>
+
                     <label className="block text-xs font-semibold text-gray-600 mb-1.5">
                       Return Date
                     </label>
@@ -454,6 +535,7 @@ export default function CheckoutPage() {
                       }}
                       className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
                     />
+
                   </div>
 
                 </div>
@@ -462,13 +544,16 @@ export default function CheckoutPage() {
 
                 {rentalDays > 0 && (
                   <div className="bg-green-50 border border-green-200 rounded-xl p-4 mt-4">
+
                     <p className="text-sm text-green-800 font-semibold">
-                      Rental Duration: {rentalDays} {rentalDays === 1 ? 'day' : 'days'}
+                      Rental Duration: {rentalDays}{' '}
+                      {rentalDays === 1 ? 'day' : 'days'}
                     </p>
 
                     <p className="text-xs text-green-700 mt-1">
                       Estimated Rental Amount: {formatPrice(estimatedTotal)}
                     </p>
+
                   </div>
                 )}
 
@@ -488,9 +573,12 @@ export default function CheckoutPage() {
               </div>
             )}
 
+            {/* ================================== */}
             {/* STEP 2: PAYMENT */}
+            {/* ================================== */}
 
             {step === 2 && (
+
               <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
 
                 <h2 className="text-lg font-bold text-gray-900 mb-6">
@@ -499,60 +587,140 @@ export default function CheckoutPage() {
 
                 {/* Payment Options */}
 
-                <div className="flex flex-col sm:flex-row gap-3 mb-6">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
+
+                  {/* KHALTI */}
 
                   <button
                     type="button"
+                    disabled={loading}
                     onClick={() => {
-                      setForm(prev => ({ ...prev, payMethod: 'esewa' }))
+                      setForm(prev => ({
+                        ...prev,
+                        payMethod: 'khalti'
+                      }))
                       setError('')
                     }}
-                    className={`flex-1 py-4 rounded-xl border-2 text-sm font-semibold transition-all ${
+                    className={`py-4 px-3 rounded-xl border-2 text-sm font-semibold transition-all ${
+                      form.payMethod === 'khalti'
+                        ? 'border-purple-600 bg-purple-50 text-purple-700'
+                        : 'border-gray-200 text-gray-500 hover:border-gray-300'
+                    }`}
+                  >
+
+                    <Wallet className="w-7 h-7 mx-auto mb-2" />
+
+                    Pay with Khalti
+
+                    <span className="block text-xs font-normal mt-1">
+                      Wallet & Banking
+                    </span>
+
+                  </button>
+
+                  {/* ESEWA */}
+
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => {
+                      setForm(prev => ({
+                        ...prev,
+                        payMethod: 'esewa'
+                      }))
+                      setError('')
+                    }}
+                    className={`py-4 px-3 rounded-xl border-2 text-sm font-semibold transition-all ${
                       form.payMethod === 'esewa'
                         ? 'border-green-600 bg-green-50 text-green-700'
                         : 'border-gray-200 text-gray-500 hover:border-gray-300'
                     }`}
                   >
-                    <span className="block text-2xl mb-1">📱</span>
+
+                    <Smartphone className="w-7 h-7 mx-auto mb-2" />
+
                     Pay with eSewa
+
+                    <span className="block text-xs font-normal mt-1">
+                      Online Payment
+                    </span>
+
                   </button>
+
+                  {/* CASH ON DELIVERY */}
 
                   <button
                     type="button"
+                    disabled={loading}
                     onClick={() => {
-                      setForm(prev => ({ ...prev, payMethod: 'cod' }))
+                      setForm(prev => ({
+                        ...prev,
+                        payMethod: 'cod'
+                      }))
                       setError('')
                     }}
-                    className={`flex-1 py-4 rounded-xl border-2 text-sm font-semibold transition-all ${
+                    className={`py-4 px-3 rounded-xl border-2 text-sm font-semibold transition-all ${
                       form.payMethod === 'cod'
                         ? 'border-red-600 bg-red-50 text-red-600'
                         : 'border-gray-200 text-gray-500 hover:border-gray-300'
                     }`}
                   >
-                    <span className="block text-2xl mb-1">💵</span>
+
+                    <Banknote className="w-7 h-7 mx-auto mb-2" />
+
                     Cash on Delivery
+
+                    <span className="block text-xs font-normal mt-1">
+                      Pay when collected
+                    </span>
+
                   </button>
 
                 </div>
 
+                {/* Khalti Information */}
+
+                {form.payMethod === 'khalti' && (
+
+                  <div className="bg-purple-50 border border-purple-200 rounded-xl p-4 text-sm text-purple-800">
+
+                    <p className="font-bold mb-1">
+                      Pay securely using Khalti
+                    </p>
+
+                    <p>
+                      You will be redirected to Khalti's secure payment page.
+                      Your booking will be confirmed after successful payment verification.
+                    </p>
+
+                  </div>
+
+                )}
+
                 {/* eSewa Information */}
 
                 {form.payMethod === 'esewa' && (
+
                   <div className="bg-green-50 border border-green-200 rounded-xl p-4 text-sm text-green-800">
+
                     <p className="font-bold mb-1">
-                      Pay securely using eSewa
+                      Pay using eSewa
                     </p>
 
                     <p>
                       You will be redirected to eSewa to complete your payment.
                     </p>
+
                   </div>
+
                 )}
 
                 {/* COD Information */}
 
                 {form.payMethod === 'cod' && (
+
                   <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4 text-sm text-yellow-800">
+
                     <p className="font-bold mb-1">
                       Cash on Delivery
                     </p>
@@ -561,7 +729,9 @@ export default function CheckoutPage() {
                       Pay in cash when the vehicle is handed over.
                       Our team will contact you to arrange the details.
                     </p>
+
                   </div>
+
                 )}
 
                 {error && (
@@ -569,6 +739,8 @@ export default function CheckoutPage() {
                     {error}
                   </p>
                 )}
+
+                {/* Payment Actions */}
 
                 <div className="flex gap-3 mt-6">
 
@@ -590,19 +762,24 @@ export default function CheckoutPage() {
                   >
                     {loading
                       ? 'Processing...'
-                      : form.payMethod === 'esewa'
-                        ? 'Continue to eSewa →'
-                        : 'Place Booking ✓'}
+                      : form.payMethod === 'khalti'
+                        ? 'Continue to Khalti →'
+                        : form.payMethod === 'esewa'
+                          ? 'Continue to eSewa →'
+                          : 'Place Booking ✓'}
                   </button>
 
                 </div>
 
               </div>
+
             )}
 
           </div>
 
+          {/* ================================== */}
           {/* ORDER SUMMARY */}
+          {/* ================================== */}
 
           <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 h-fit">
 
@@ -614,7 +791,10 @@ export default function CheckoutPage() {
 
               {cartItems.map(car => (
 
-                <div key={car._id} className="flex items-center gap-3">
+                <div
+                  key={car._id}
+                  className="flex items-center gap-3"
+                >
 
                   <img
                     src={car.image || 'https://placehold.co/48x36?text=Car'}
@@ -649,6 +829,7 @@ export default function CheckoutPage() {
 
               <div className="flex justify-between text-sm text-gray-600">
                 <span>Rental Duration</span>
+
                 <span>
                   {rentalDays > 0
                     ? `${rentalDays} days`
@@ -662,12 +843,15 @@ export default function CheckoutPage() {
               </div>
 
               <div className="flex justify-between font-black text-gray-900 text-lg pt-3 border-t border-gray-100">
+
                 <span>Estimated Total</span>
+
                 <span className="text-right">
                   {rentalDays > 0
                     ? formatPrice(estimatedTotal)
                     : '—'}
                 </span>
+
               </div>
 
               <p className="text-xs text-gray-400">

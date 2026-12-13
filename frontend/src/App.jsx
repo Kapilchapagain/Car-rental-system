@@ -1,6 +1,7 @@
 
-import { Routes, Route } from 'react-router-dom'
-import { AuthProvider } from './context/AuthContext'
+import { Routes, Route, Navigate } from 'react-router-dom'
+
+import { AuthProvider, useAuth } from './context/AuthContext'
 import { CartProvider } from './context/CartContext'
 
 // Layout
@@ -20,6 +21,7 @@ import { LoginPage, RegisterPage } from './pages/AuthPages'
 // Payment Pages
 import EsewaSuccessPage from './pages/EsewaSuccessPage'
 import PaymentFailedPage from './pages/PaymentFailedPage'
+import KhaltiSuccessPage from './pages/KhaltiSuccessPage'
 
 // Admin Pages
 import AdminLayout from './pages/admin/AdminLayout'
@@ -29,82 +31,244 @@ import AdminOrders from './pages/admin/AdminOrders'
 import AdminBlogs from './pages/admin/AdminBlogs'
 import AdminUsers from './pages/admin/AdminUsers'
 
-// Public layout
+
+// ============================================
+// LOADING SCREEN
+// ============================================
+
+function LoadingScreen() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="w-10 h-10 border-4 border-red-600 border-t-transparent rounded-full animate-spin" />
+    </div>
+  )
+}
+
+
+// ============================================
+// PUBLIC LAYOUT
+// ============================================
+
 function PublicLayout({ children }) {
   return (
     <>
       <Navbar />
+
       <div className="pt-16">
         {children}
       </div>
+
       <Footer />
     </>
   )
 }
 
+
+// ============================================
+// CUSTOMER-ONLY ROUTE
+// ============================================
+
+function CustomerOnlyRoute({ children }) {
+  const { user, isAdmin, authLoading } = useAuth()
+
+  // Wait for authentication verification
+  if (authLoading) {
+    return <LoadingScreen />
+  }
+
+  // Redirect guests to login
+  if (!user) {
+    return <Navigate to="/login" replace />
+  }
+
+  // Prevent admins from accessing customer pages
+  if (isAdmin || user.role === 'admin') {
+    return <Navigate to="/admin" replace />
+  }
+
+  return children
+}
+
+
+// ============================================
+// MAIN APP
+// ============================================
+
 export default function App() {
   return (
     <AuthProvider>
       <CartProvider>
+
         <Routes>
-          {/* Public Pages */}
+
+          {/* ================================== */}
+          {/* PUBLIC PAGES */}
+          {/* ================================== */}
+
           <Route
             path="/"
-            element={<PublicLayout><HomePage /></PublicLayout>}
+            element={
+              <PublicLayout>
+                <HomePage />
+              </PublicLayout>
+            }
           />
+
           <Route
             path="/inventory"
-            element={<PublicLayout><InventoryPage /></PublicLayout>}
+            element={
+              <PublicLayout>
+                <InventoryPage />
+              </PublicLayout>
+            }
           />
+
           <Route
             path="/car/:id"
-            element={<PublicLayout><CarDetailPage /></PublicLayout>}
+            element={
+              <PublicLayout>
+                <CarDetailPage />
+              </PublicLayout>
+            }
           />
-          <Route
-            path="/checkout"
-            element={<PublicLayout><CheckoutPage /></PublicLayout>}
-          />
-          <Route
-            path="/orders"
-            element={<PublicLayout><OrdersPage /></PublicLayout>}
-          />
+
           <Route
             path="/blog"
-            element={<PublicLayout><BlogListPage /></PublicLayout>}
+            element={
+              <PublicLayout>
+                <BlogListPage />
+              </PublicLayout>
+            }
           />
+
           <Route
             path="/blog/:id"
-            element={<PublicLayout><BlogDetailPage /></PublicLayout>}
+            element={
+              <PublicLayout>
+                <BlogDetailPage />
+              </PublicLayout>
+            }
           />
+
           <Route
             path="/contact"
-            element={<PublicLayout><ContactPage /></PublicLayout>}
+            element={
+              <PublicLayout>
+                <ContactPage />
+              </PublicLayout>
+            }
           />
 
 
-          {/* Payment Pages */}
+          {/* ================================== */}
+          {/* CUSTOMER-ONLY PAGES */}
+          {/* ================================== */}
+
+          <Route
+            path="/checkout"
+            element={
+              <CustomerOnlyRoute>
+                <PublicLayout>
+                  <CheckoutPage />
+                </PublicLayout>
+              </CustomerOnlyRoute>
+            }
+          />
+
+          <Route
+            path="/orders"
+            element={
+              <CustomerOnlyRoute>
+                <PublicLayout>
+                  <OrdersPage />
+                </PublicLayout>
+              </CustomerOnlyRoute>
+            }
+          />
+
+
+          {/* ================================== */}
+          {/* PAYMENT PAGES */}
+          {/* ================================== */}
+
           <Route
             path="/payment/esewa/success"
-            element={<PublicLayout><EsewaSuccessPage /></PublicLayout>}
+            element={
+              <PublicLayout>
+                <EsewaSuccessPage />
+              </PublicLayout>
+            }
           />
+
           <Route
             path="/payment/failed"
-            element={<PublicLayout><PaymentFailedPage /></PublicLayout>}
+            element={
+              <PublicLayout>
+                <PaymentFailedPage />
+              </PublicLayout>
+            }
           />
 
-          {/* Authentication Pages */}
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
+          <Route
+  path="/payment/khalti/success"
+  element={
+    <PublicLayout>
+      <KhaltiSuccessPage />
+    </PublicLayout>
+  }
+/>
 
 
-          {/* Admin Panel */}
-          <Route path="/admin" element={<AdminLayout />}>
-            <Route index element={<AdminDashboard />} />
-            <Route path="cars" element={<AdminCars />} />
-            <Route path="orders" element={<AdminOrders />} />
-            <Route path="blogs" element={<AdminBlogs />} />
-            <Route path="users" element={<AdminUsers />} />
+          {/* ================================== */}
+          {/* AUTHENTICATION PAGES */}
+          {/* ================================== */}
+
+          <Route
+            path="/login"
+            element={<LoginPage />}
+          />
+
+          <Route
+            path="/register"
+            element={<RegisterPage />}
+          />
+
+
+          {/* ================================== */}
+          {/* ADMIN PANEL */}
+          {/* ================================== */}
+
+          <Route
+            path="/admin"
+            element={<AdminLayout />}
+          >
+            <Route
+              index
+              element={<AdminDashboard />}
+            />
+
+            <Route
+              path="cars"
+              element={<AdminCars />}
+            />
+
+            <Route
+              path="orders"
+              element={<AdminOrders />}
+            />
+
+            <Route
+              path="blogs"
+              element={<AdminBlogs />}
+            />
+
+            <Route
+              path="users"
+              element={<AdminUsers />}
+            />
+
           </Route>
+
         </Routes>
 
       </CartProvider>

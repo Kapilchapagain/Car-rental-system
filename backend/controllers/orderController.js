@@ -4,7 +4,100 @@ const mongoose = require('mongoose')
 const Order = require('../models/Order')
 const Car = require('../models/Car')
 
-// Calculate rental days from YYYY-MM-DD dates
+// ============================================
+// PAYMENT SETTINGS
+// ============================================
+
+const PAYMENT_WINDOW_MS = 15 * 60 * 1000
+
+const ONLINE_PAYMENT_METHODS = ['esewa', 'khalti']
+
+const ALLOWED_PAYMENT_METHODS = [
+  'esewa',
+  'khalti',
+  'cod'
+]
+
+// ============================================
+// COMMON HELPERS
+// ============================================
+
+function getKhaltiBaseUrl() {
+  return (
+    process.env.KHALTI_BASE_URL ||
+    'https://dev.khalti.com/api/v2'
+  ).replace(/\/$/, '')
+}
+
+function getClientUrl() {
+  return (process.env.CLIENT_URL || '').replace(/\/$/, '')
+}
+
+async function readJsonResponse(response) {
+  try {
+    return await response.json()
+  } catch {
+    return {}
+  }
+}
+
+async function cancelPendingOrder(orderId) {
+  if (!orderId) return
+
+  await Order.findOneAndUpdate(
+    {
+      _id: orderId,
+      paymentStatus: { $nin: ['paid', 'refunded'] }
+    },
+    {
+      $set: {
+        status: 'cancelled',
+        paymentStatus: 'failed'
+      }
+    }
+  )
+}
+
+// ============================================
+// EXPIRE UNPAID ONLINE RESERVATIONS
+// ============================================
+
+async function expirePendingOnlineReservations() {
+  const now = new Date()
+
+  const legacyCutoff = new Date(
+    now.getTime() - PAYMENT_WINDOW_MS
+  )
+
+  return Order.updateMany(
+    {
+      status: 'pending',
+      paymentStatus: 'pending',
+      paymentMethod: { $in: ONLINE_PAYMENT_METHODS },
+
+      $or: [
+        {
+          reservationExpiresAt: { $lte: now }
+        },
+        {
+          reservationExpiresAt: null,
+          createdAt: { $lte: legacyCutoff }
+        }
+      ]
+    },
+    {
+      $set: {
+        status: 'cancelled',
+        paymentStatus: 'failed'
+      }
+    }
+  )
+}
+
+// ============================================
+// CALCULATE RENTAL DAYS
+// ============================================
+
 function calculateRentalDays(startDate, endDate) {
   const parseDate = value => {
     if (
@@ -15,7 +108,10 @@ function calculateRentalDays(startDate, endDate) {
     }
 
     const [year, month, day] = value.split('-').map(Number)
-    const date = new Date(Date.UTC(year, month - 1, day))
+
+    const date = new Date(
+      Date.UTC(year, month - 1, day)
+    )
 
     if (
       date.getUTCFullYear() !== year ||
@@ -49,28 +145,131 @@ function calculateRentalDays(startDate, endDate) {
   }
 }
 
-// CREATE NEW ORDER
+// ============================================
+// RECORD VERIFIED KHALTI PAYMENT
+// ============================================
 
+async function recordVerifiedPayment(order, gatewayReference) {
+  const now = new Date()
 
+  const legacyCutoff = new Date(
+    now.getTime() - PAYMENT_WINDOW_MS
+  )
+
+  // Confirm only if the reservation is still active.
+  const confirmedOrder = await Order.findOneAndUpdate(
+    {
+      _id: order._id,
+
+      paymentStatus: {
+        $nin: ['paid', 'refunded']
+      },
+
+      status: {
+        $ne: 'cancelled'
+      },
+
+      $or: [
+        {
+          reservationExpiresAt: {
+            $gt: now
+          }
+        },
+        {
+          reservationExpiresAt: null,
+          createdAt: {
+            $gt: legacyCutoff
+          }
+        }
+      ]
+    },
+    {
+      $set: {
+        paymentStatus: 'paid',
+        status: 'confirmed',
+        gatewayReference
+      }
+    },
+    {
+      new: true
+    }
+  )
+
+  if (confirmedOrder) {
+    return confirmedOrder
+  }
+
+  // The booking might already have been confirmed
+  // or its reservation might have expired.
+  const latestOrder = await Order.findById(order._id)
+
+  if (!latestOrder) {
+    return null
+  }
+
+  if (
+    latestOrder.paymentStatus === 'paid' ||
+    latestOrder.paymentStatus === 'refunded'
+  ) {
+    return latestOrder
+  }
+
+  // Record a genuine late payment without
+  // reactivating an expired/cancelled booking.
+  const latePaymentOrder = await Order.findOneAndUpdate(
+    {
+      _id: order._id,
+      paymentStatus: {
+        $nin: ['paid', 'refunded']
+      }
+    },
+    {
+      $set: {
+        paymentStatus: 'paid',
+        status: 'cancelled',
+        gatewayReference
+      }
+    },
+    {
+      new: true
+    }
+  )
+
+  return latePaymentOrder ||
+    await Order.findById(order._id)
+}
+
+// ============================================
+// CREATE NEW RENTAL ORDER
+// ============================================
 
 exports.create = async (req, res) => {
+  let createdOrderId = null
+
   try {
+    // Prevent admins from creating rental bookings.
+    if (req.user?.role === 'admin') {
+      return res.status(403).json({
+        message: 'Admins are not allowed to create rental bookings.'
+      })
+    }
+
     const {
       items,
       shippingAddress,
       paymentMethod,
       rentalStartDate,
       rentalEndDate
-    } = req.body
+    } = req.body || {}
 
-    // Validate payment method
-    if (!['esewa', 'cod'].includes(paymentMethod)) {
+    // Validate payment method.
+    if (!ALLOWED_PAYMENT_METHODS.includes(paymentMethod)) {
       return res.status(400).json({
         message: 'Invalid payment method'
       })
     }
 
-    // Validate cart
+    // Validate cart.
     if (
       !Array.isArray(items) ||
       items.length === 0 ||
@@ -81,7 +280,7 @@ exports.create = async (req, res) => {
       })
     }
 
-    // Validate rental dates
+    // Validate rental dates.
     const rental = calculateRentalDays(
       rentalStartDate,
       rentalEndDate
@@ -93,7 +292,7 @@ exports.create = async (req, res) => {
       })
     }
 
-    // Check eSewa configuration
+    // Check eSewa configuration.
     if (paymentMethod === 'esewa') {
       if (
         !process.env.ESEWA_SECRET_KEY ||
@@ -106,7 +305,19 @@ exports.create = async (req, res) => {
       }
     }
 
-    // Validate car IDs
+    // Check Khalti configuration.
+    if (paymentMethod === 'khalti') {
+      if (
+        !process.env.KHALTI_SECRET_KEY ||
+        !process.env.CLIENT_URL
+      ) {
+        return res.status(500).json({
+          message: 'Khalti configuration is missing'
+        })
+      }
+    }
+
+    // Validate car IDs.
     const carIds = items.map(item => item.car)
 
     if (
@@ -117,7 +328,7 @@ exports.create = async (req, res) => {
       })
     }
 
-    // Prevent duplicate cars
+    // Prevent duplicate cars.
     const uniqueCarIds = [...new Set(carIds.map(String))]
 
     if (uniqueCarIds.length !== carIds.length) {
@@ -126,7 +337,7 @@ exports.create = async (req, res) => {
       })
     }
 
-    // Get actual car prices from MongoDB
+    // Get actual car prices from MongoDB.
     const cars = await Car.find({
       _id: { $in: carIds }
     })
@@ -136,37 +347,80 @@ exports.create = async (req, res) => {
         message: 'One or more cars could not be found'
       })
     }
-    // Check whether selected cars are already booked
-const existingBooking = await Order.findOne({
-  'items.car': { $in: carIds },
 
-  // Cancelled orders do not block availability
-  status: { $ne: 'cancelled' },
+    // Expire old reservations.
+    await expirePendingOnlineReservations()
 
-  // Check overlapping rental dates
-  rentalStartDate: { $lt: rental.end },
-  rentalEndDate: { $gt: rental.start }
-}).populate('items.car', 'name model')
+    // ========================================
+    // CHECK EXISTING BOOKINGS
+    // ========================================
 
-if (existingBooking) {
-  const bookedCar = existingBooking.items.find(item =>
-    carIds.some(
-      id => id.toString() === item.car?._id?.toString()
+    const now = new Date()
+
+    const legacyCutoff = new Date(
+      now.getTime() - PAYMENT_WINDOW_MS
     )
-  )
 
-  return res.status(409).json({
-    message: bookedCar
-      ? `${bookedCar.car.name} is already booked for these dates. Please select another vehicle or dates.`
-      : 'One or more selected vehicles are already booked for these dates.'
-  })
-}
+    const existingBooking = await Order.findOne({
+      'items.car': { $in: carIds },
+
+      status: { $ne: 'cancelled' },
+
+      rentalStartDate: { $lt: rental.end },
+      rentalEndDate: { $gt: rental.start },
+
+      $or: [
+        // COD orders reserve the vehicle.
+        {
+          paymentMethod: 'cod'
+        },
+
+        // Paid orders reserve the vehicle.
+        {
+          paymentStatus: 'paid'
+        },
+
+        // Active online reservations.
+        {
+          paymentMethod: { $in: ONLINE_PAYMENT_METHODS },
+          paymentStatus: 'pending',
+
+          $or: [
+            {
+              reservationExpiresAt: { $gt: now }
+            },
+            {
+              reservationExpiresAt: null,
+              createdAt: { $gt: legacyCutoff }
+            }
+          ]
+        }
+      ]
+
+    }).populate('items.car', 'name model')
+
+    if (existingBooking) {
+      const bookedCar = existingBooking.items.find(item =>
+        carIds.some(
+          id => String(id) === String(item.car?._id)
+        )
+      )
+
+      return res.status(409).json({
+        message: bookedCar
+          ? `${bookedCar.car.name} is already booked for these dates. Please select another vehicle or dates.`
+          : 'One or more selected vehicles are already booked for these dates.'
+      })
+    }
+
+    // ========================================
+    // PREPARE ORDER ITEMS
+    // ========================================
 
     const carMap = new Map(
       cars.map(car => [car._id.toString(), car])
     )
 
-    // Prepare order items using database prices
     const orderItems = items.map(item => {
       const car = carMap.get(String(item.car))
 
@@ -184,13 +438,13 @@ if (existingBooking) {
       }
     })
 
-    // Calculate daily total
+    // Calculate daily rental total.
     const dailyTotal = orderItems.reduce(
       (sum, item) => sum + item.price,
       0
     )
 
-    // Calculate complete rental cost
+    // Calculate complete rental cost.
     const total = Number(
       (dailyTotal * rental.days).toFixed(2)
     )
@@ -201,7 +455,29 @@ if (existingBooking) {
       })
     }
 
-    // Create pending order
+    // Khalti requires the amount in paisa.
+    if (
+      paymentMethod === 'khalti' &&
+      Math.round(total * 100) < 1000
+    ) {
+      return res.status(400).json({
+        message: 'Khalti payment amount must be at least Rs. 10.'
+      })
+    }
+
+    // ========================================
+    // SET RESERVATION EXPIRY
+    // ========================================
+
+    const reservationExpiresAt =
+      ONLINE_PAYMENT_METHODS.includes(paymentMethod)
+        ? new Date(Date.now() + PAYMENT_WINDOW_MS)
+        : null
+
+    // ========================================
+    // CREATE PENDING ORDER
+    // ========================================
+
     const order = await Order.create({
       user: req.user._id,
       items: orderItems,
@@ -217,19 +493,32 @@ if (existingBooking) {
       paymentStatus: 'pending',
 
       paymentGateway:
-        paymentMethod === 'esewa' ? 'esewa' : null,
+        ONLINE_PAYMENT_METHODS.includes(paymentMethod)
+          ? paymentMethod
+          : null,
 
       transactionId:
         paymentMethod === 'esewa'
           ? crypto.randomUUID()
-          : null
+          : null,
+
+      pidx: null,
+
+      reservationExpiresAt
     })
 
+    createdOrderId = order._id
+
+    // ========================================
     // CASH ON DELIVERY
+    // ========================================
+
     if (paymentMethod === 'cod') {
       return res.status(201).json({
         message: 'Rental order placed successfully',
+
         order,
+
         payment: {
           gateway: 'cod',
           status: 'pending'
@@ -237,54 +526,179 @@ if (existingBooking) {
       })
     }
 
-    // ESEWA PAYMENT
-    const clientUrl = process.env.CLIENT_URL.replace(/\/$/, '')
-    const productCode = process.env.ESEWA_PRODUCT_CODE
-    const secretKey = process.env.ESEWA_SECRET_KEY
+    // ========================================
+    // KHALTI PAYMENT INITIATION
+    // ========================================
 
-    const amount = total.toFixed(2)
+    if (paymentMethod === 'khalti') {
+      const clientUrl = getClientUrl()
+      const khaltiBaseUrl = getKhaltiBaseUrl()
 
-    const signedFieldNames =
-      'total_amount,transaction_uuid,product_code'
+      const khaltiResponse = await fetch(
+        `${khaltiBaseUrl}/epayment/initiate/`,
+        {
+          method: 'POST',
 
-    const fields = {
-      amount,
-      tax_amount: '0',
-      total_amount: amount,
-      transaction_uuid: order.transactionId,
-      product_code: productCode,
-      product_service_charge: '0',
-      product_delivery_charge: '0',
-      success_url: `${clientUrl}/payment/esewa/success`,
-      failure_url: `${clientUrl}/payment/failed?orderId=${order._id}`,
-      signed_field_names: signedFieldNames
+          headers: {
+            Authorization: `Key ${process.env.KHALTI_SECRET_KEY}`,
+            'Content-Type': 'application/json'
+          },
+
+          body: JSON.stringify({
+            return_url: `${clientUrl}/payment/khalti/success`,
+            website_url: clientUrl,
+
+            amount: Math.round(total * 100),
+
+            purchase_order_id: order._id.toString(),
+
+            purchase_order_name: `ZoomCar Rental ${order._id}`,
+
+            customer_info: {
+              name: req.user.name || 'ZoomCar Customer',
+              email: req.user.email || '',
+              phone: String(shippingAddress?.phone || '')
+            }
+          })
+        }
+      )
+
+      const khaltiData = await readJsonResponse(khaltiResponse)
+
+      if (
+        !khaltiResponse.ok ||
+        !khaltiData.pidx ||
+        !khaltiData.payment_url
+      ) {
+        console.error(
+          'Khalti initiation error:',
+          khaltiData
+        )
+
+        await cancelPendingOrder(order._id)
+        createdOrderId = null
+
+        return res.status(502).json({
+          message:
+            khaltiData.detail ||
+            khaltiData.error_key ||
+            'Khalti payment initiation failed.'
+        })
+      }
+
+      // Save the Khalti payment reference.
+      order.pidx = khaltiData.pidx
+
+      // Use Khalti's expiry when provided.
+      const khaltiExpiry = khaltiData.expires_at
+        ? new Date(khaltiData.expires_at)
+        : new Date(
+            Date.now() +
+            (
+              Number(khaltiData.expires_in) || 1800
+            ) * 1000
+          )
+
+      order.reservationExpiresAt =
+        Number.isNaN(khaltiExpiry.getTime())
+          ? new Date(Date.now() + 1800 * 1000)
+          : khaltiExpiry
+
+      await order.save()
+
+      return res.status(201).json({
+        message: 'Proceed to Khalti payment.',
+
+        order,
+
+        payment: {
+          gateway: 'khalti',
+          pidx: khaltiData.pidx,
+          paymentUrl: khaltiData.payment_url,
+          expiresAt: order.reservationExpiresAt
+        }
+      })
     }
 
-    // Generate eSewa signature
-    const message =
-      `total_amount=${fields.total_amount},` +
-      `transaction_uuid=${fields.transaction_uuid},` +
-      `product_code=${fields.product_code}`
+    // ========================================
+    // ESEWA PAYMENT INITIATION
+    // ========================================
 
-    fields.signature = crypto
-      .createHmac('sha256', secretKey)
-      .update(message)
-      .digest('base64')
+    if (paymentMethod === 'esewa') {
+      const clientUrl = getClientUrl()
 
-    return res.status(201).json({
-      message: 'Rental order created. Proceed to eSewa.',
-      order,
-      payment: {
-        gateway: 'esewa',
-        paymentUrl:
-          process.env.ESEWA_PAYMENT_URL ||
-          'https://rc-epay.esewa.com.np/api/epay/main/v2/form',
-        fields
+      const productCode = process.env.ESEWA_PRODUCT_CODE
+      const secretKey = process.env.ESEWA_SECRET_KEY
+
+      const amount = total.toFixed(2)
+
+      const signedFieldNames =
+        'total_amount,transaction_uuid,product_code'
+
+      const fields = {
+        amount,
+
+        tax_amount: '0',
+
+        total_amount: amount,
+
+        transaction_uuid: order.transactionId,
+
+        product_code: productCode,
+
+        product_service_charge: '0',
+
+        product_delivery_charge: '0',
+
+        success_url: `${clientUrl}/payment/esewa/success`,
+
+        failure_url: `${clientUrl}/payment/failed?orderId=${order._id}`,
+
+        signed_field_names: signedFieldNames
       }
-    })
+
+      const message =
+        `total_amount=${fields.total_amount},` +
+        `transaction_uuid=${fields.transaction_uuid},` +
+        `product_code=${fields.product_code}`
+
+      fields.signature = crypto
+        .createHmac('sha256', secretKey)
+        .update(message)
+        .digest('base64')
+
+      return res.status(201).json({
+        message: 'Rental order created. Proceed to eSewa.',
+
+        order,
+
+        payment: {
+          gateway: 'esewa',
+
+          paymentUrl:
+            process.env.ESEWA_PAYMENT_URL ||
+            'https://rc-epay.esewa.com.np/api/epay/main/v2/form',
+
+          expiresAt: reservationExpiresAt,
+
+          fields
+        }
+      })
+    }
 
   } catch (error) {
-    console.error('Order creation error:', error.message)
+    console.error('Order creation error:', error)
+
+    if (createdOrderId) {
+      try {
+        await cancelPendingOrder(createdOrderId)
+      } catch (cleanupError) {
+        console.error(
+          'Order cleanup error:',
+          cleanupError.message
+        )
+      }
+    }
 
     return res.status(500).json({
       message: error.message || 'Could not create order'
@@ -292,15 +706,13 @@ if (existingBooking) {
   }
 }
 
-
-
 // ============================================
 // VERIFY ESEWA PAYMENT
 // ============================================
 
 exports.verifyEsewa = async (req, res) => {
   try {
-    const { data } = req.body
+    const { data } = req.body || {}
 
     if (!data || typeof data !== 'string') {
       return res.status(400).json({
@@ -314,7 +726,7 @@ exports.verifyEsewa = async (req, res) => {
       })
     }
 
-    // Decode Base64 response from eSewa
+    // Decode Base64 response from eSewa.
     let paymentData
 
     try {
@@ -327,7 +739,6 @@ exports.verifyEsewa = async (req, res) => {
       })
     }
 
-    // Validate signed fields
     const requiredFields = [
       'transaction_code',
       'status',
@@ -349,7 +760,6 @@ exports.verifyEsewa = async (req, res) => {
     const signedFields =
       paymentData.signed_field_names.split(',')
 
-    // Check required fields and prevent duplicate fields
     if (
       new Set(signedFields).size !== signedFields.length ||
       !requiredFields.every(field =>
@@ -362,7 +772,6 @@ exports.verifyEsewa = async (req, res) => {
       })
     }
 
-    // Generate expected response signature
     const message = signedFields.map(field => {
       if (
         !Object.prototype.hasOwnProperty.call(
@@ -381,7 +790,6 @@ exports.verifyEsewa = async (req, res) => {
       .update(message)
       .digest('base64')
 
-    // Compare signatures safely
     const expectedBuffer = Buffer.from(
       expectedSignature,
       'utf8'
@@ -404,14 +812,12 @@ exports.verifyEsewa = async (req, res) => {
       })
     }
 
-    // Check payment status
     if (paymentData.status !== 'COMPLETE') {
       return res.status(400).json({
         message: 'Payment was not completed'
       })
     }
 
-    // Check product code
     if (
       paymentData.product_code !==
       process.env.ESEWA_PRODUCT_CODE
@@ -421,7 +827,6 @@ exports.verifyEsewa = async (req, res) => {
       })
     }
 
-    // Find order belonging to the logged-in user
     const order = await Order.findOne({
       transactionId: paymentData.transaction_uuid,
       user: req.user._id,
@@ -434,7 +839,6 @@ exports.verifyEsewa = async (req, res) => {
       })
     }
 
-    // Check callback amount
     const paidAmount = Number(
       String(paymentData.total_amount).replace(/,/g, '')
     )
@@ -449,10 +853,7 @@ exports.verifyEsewa = async (req, res) => {
       })
     }
 
-    // ========================================
-    // VERIFY TRANSACTION DIRECTLY WITH ESEWA
-    // ========================================
-
+    // Verify transaction directly with eSewa.
     const statusUrl =
       process.env.ESEWA_STATUS_URL ||
       'https://rc.esewa.com.np/api/epay/transaction/status/'
@@ -475,12 +876,10 @@ exports.verifyEsewa = async (req, res) => {
 
     const result = await verificationResponse.json()
 
-    // Check verified amount
     const verifiedAmount = Number(
       String(result.total_amount).replace(/,/g, '')
     )
 
-    // Validate eSewa's verification response
     if (
       result.status !== 'COMPLETE' ||
       result.transaction_uuid !== order.transactionId ||
@@ -496,28 +895,74 @@ exports.verifyEsewa = async (req, res) => {
       })
     }
 
-    // ========================================
-    // UPDATE ORDER AFTER SUCCESSFUL VERIFICATION
-    // ========================================
+    if (order.paymentStatus === 'paid') {
+      return res.json({
+        message: order.status === 'cancelled'
+          ? 'Payment was already received, but the booking is cancelled. Please contact support.'
+          : 'Payment was already verified successfully.',
 
-    if (order.paymentStatus !== 'paid') {
+        paymentStatus: 'paid',
+
+        bookingStatus: order.status,
+
+        bookingConfirmed: order.status !== 'cancelled',
+
+        order
+      })
+    }
+
+    const reservationExpired =
+      order.reservationExpiresAt &&
+      order.reservationExpiresAt <= new Date()
+
+    const alreadyCancelled =
+      order.status === 'cancelled'
+
+    if (reservationExpired || alreadyCancelled) {
       order.paymentStatus = 'paid'
-      order.status = 'confirmed'
+      order.status = 'cancelled'
       order.gatewayReference = result.ref_id
 
       await order.save()
+
+      return res.json({
+        message: 'Payment was received, but the rental reservation has expired or been cancelled. Please contact ZoomCar support for payment resolution.',
+
+        paymentStatus: 'paid',
+
+        bookingStatus: 'cancelled',
+
+        bookingConfirmed: false,
+
+        requiresRefundReview: true,
+
+        order
+      })
     }
+
+    order.paymentStatus = 'paid'
+    order.status = 'confirmed'
+    order.gatewayReference = result.ref_id
+
+    await order.save()
 
     return res.json({
       message: 'Payment verified successfully',
 
-      paymentStatus: order.paymentStatus,
+      paymentStatus: 'paid',
+
+      bookingStatus: 'confirmed',
+
+      bookingConfirmed: true,
 
       order
     })
 
   } catch (error) {
-    console.error('eSewa verification error:', error.message)
+    console.error(
+      'eSewa verification error:',
+      error.message
+    )
 
     return res.status(500).json({
       message: 'Payment verification failed'
@@ -525,6 +970,271 @@ exports.verifyEsewa = async (req, res) => {
   }
 }
 
+// ============================================
+// VERIFY KHALTI PAYMENT
+// ============================================
+
+exports.verifyKhalti = async (req, res) => {
+  try {
+    const { pidx } = req.body || {}
+
+    if (!pidx || typeof pidx !== 'string') {
+      return res.status(400).json({
+        message: 'Khalti payment reference is missing'
+      })
+    }
+
+    if (!process.env.KHALTI_SECRET_KEY) {
+      return res.status(500).json({
+        message: 'Khalti secret key is missing'
+      })
+    }
+
+    // Find the order belonging to the logged-in user.
+    const order = await Order.findOne({
+      pidx,
+      user: req.user._id,
+      paymentMethod: 'khalti'
+    })
+
+    if (!order) {
+      return res.status(404).json({
+        message: 'Khalti order not found'
+      })
+    }
+
+    // Verify directly with Khalti.
+    // Do not trust the browser callback status.
+    const khaltiResponse = await fetch(
+      `${getKhaltiBaseUrl()}/epayment/lookup/`,
+      {
+        method: 'POST',
+
+        headers: {
+          Authorization: `Key ${process.env.KHALTI_SECRET_KEY}`,
+          'Content-Type': 'application/json'
+        },
+
+        body: JSON.stringify({
+          pidx
+        })
+      }
+    )
+
+    const khaltiData = await readJsonResponse(khaltiResponse)
+
+    if (!khaltiResponse.ok) {
+      console.error(
+        'Khalti lookup error:',
+        khaltiData
+      )
+
+      return res.status(502).json({
+        message: 'Unable to verify payment with Khalti'
+      })
+    }
+
+    // Check payment reference.
+    if (khaltiData.pidx !== order.pidx) {
+      return res.status(400).json({
+        message: 'Khalti payment reference does not match'
+      })
+    }
+
+    const khaltiStatus = khaltiData.status
+
+    // ========================================
+    // COMPLETED PAYMENT
+    // ========================================
+
+    if (khaltiStatus === 'Completed') {
+      const paidAmount = Number(khaltiData.total_amount)
+
+      const expectedAmount = Math.round(
+        order.total * 100
+      )
+
+      if (
+        !Number.isFinite(paidAmount) ||
+        paidAmount !== expectedAmount
+      ) {
+        return res.status(400).json({
+          message: 'Khalti payment amount does not match'
+        })
+      }
+
+      if (!khaltiData.transaction_id) {
+        return res.status(400).json({
+          message: 'Khalti transaction reference is missing'
+        })
+      }
+
+      const updatedOrder = await recordVerifiedPayment(
+        order,
+        khaltiData.transaction_id
+      )
+
+      if (!updatedOrder) {
+        return res.status(404).json({
+          message: 'Order no longer exists'
+        })
+      }
+
+      const bookingConfirmed =
+        updatedOrder.status === 'confirmed' ||
+        updatedOrder.status === 'completed'
+
+      return res.json({
+        message: bookingConfirmed
+          ? 'Khalti payment verified successfully.'
+          : 'Payment was received, but the booking reservation has expired or been cancelled. Please contact ZoomCar support.',
+
+        paymentStatus: updatedOrder.paymentStatus,
+
+        bookingStatus: updatedOrder.status,
+
+        bookingConfirmed,
+
+        requiresRefundReview:
+          updatedOrder.paymentStatus === 'paid' &&
+          !bookingConfirmed,
+
+        order: updatedOrder
+      })
+    }
+
+    // ========================================
+    // REFUNDED PAYMENT
+    // ========================================
+
+    if (
+      khaltiStatus === 'Refunded' ||
+      khaltiStatus === 'Partially refunded'
+    ) {
+      const refundedOrder = await Order.findOneAndUpdate(
+        {
+          _id: order._id
+        },
+        {
+          $set: {
+            paymentStatus: 'refunded',
+            status: 'cancelled',
+
+            gatewayReference:
+              khaltiData.transaction_id ||
+              order.gatewayReference ||
+              null
+          }
+        },
+        {
+          new: true
+        }
+      )
+
+      return res.json({
+        message: 'This Khalti payment has been refunded. The booking is not confirmed.',
+
+        paymentStatus: 'refunded',
+
+        bookingStatus: 'cancelled',
+
+        bookingConfirmed: false,
+
+        order: refundedOrder
+      })
+    }
+
+    // ========================================
+    // FAILED / CANCELLED / EXPIRED PAYMENT
+    // ========================================
+
+    if (
+      khaltiStatus === 'Expired' ||
+      khaltiStatus === 'User canceled' ||
+      khaltiStatus === 'Canceled' ||
+      khaltiStatus === 'Cancelled' ||
+      khaltiStatus === 'Failed'
+    ) {
+      const failedOrder = await Order.findOneAndUpdate(
+        {
+          _id: order._id,
+
+          paymentStatus: {
+            $nin: ['paid', 'refunded']
+          }
+        },
+        {
+          $set: {
+            paymentStatus: 'failed',
+            status: 'cancelled'
+          }
+        },
+        {
+          new: true
+        }
+      )
+
+      const latestOrder =
+        failedOrder || await Order.findById(order._id)
+
+      return res.status(400).json({
+        message: 'Khalti payment was not completed.',
+
+        paymentStatus: latestOrder?.paymentStatus || 'failed',
+
+        bookingStatus: latestOrder?.status || 'cancelled',
+
+        bookingConfirmed: false,
+
+        order: latestOrder
+      })
+    }
+
+    // ========================================
+    // PENDING / INITIATED PAYMENT
+    // ========================================
+
+    if (
+      khaltiStatus === 'Pending' ||
+      khaltiStatus === 'Initiated'
+    ) {
+      return res.status(202).json({
+        message: 'Khalti payment is still pending. Please check again later.',
+
+        paymentStatus: order.paymentStatus,
+
+        bookingStatus: order.status,
+
+        bookingConfirmed: false,
+
+        order
+      })
+    }
+
+    // Unknown status: hold the booking.
+    return res.status(202).json({
+      message: `Khalti returned an unrecognised payment status: ${khaltiStatus || 'Unknown'}. Please contact support.`,
+
+      paymentStatus: order.paymentStatus,
+
+      bookingStatus: order.status,
+
+      bookingConfirmed: false,
+
+      order
+    })
+
+  } catch (error) {
+    console.error(
+      'Khalti verification error:',
+      error
+    )
+
+    return res.status(500).json({
+      message: 'Khalti payment verification failed'
+    })
+  }
+}
 
 // ============================================
 // GET LOGGED-IN USER'S ORDERS
@@ -532,6 +1242,8 @@ exports.verifyEsewa = async (req, res) => {
 
 exports.getMyOrders = async (req, res) => {
   try {
+    await expirePendingOnlineReservations()
+
     const orders = await Order.find({
       user: req.user._id
     })
@@ -541,12 +1253,16 @@ exports.getMyOrders = async (req, res) => {
     res.json(orders)
 
   } catch (error) {
+    console.error(
+      'Get user orders error:',
+      error.message
+    )
+
     res.status(500).json({
       message: error.message
     })
   }
 }
-
 
 // ============================================
 // ADMIN: GET ALL ORDERS
@@ -554,7 +1270,13 @@ exports.getMyOrders = async (req, res) => {
 
 exports.getAll = async (req, res) => {
   try {
-    const page = Math.max(1, Number(req.query.page) || 1)
+    await expirePendingOnlineReservations()
+
+    const page = Math.max(
+      1,
+      Number(req.query.page) || 1
+    )
+
     const limit = Math.min(
       100,
       Math.max(1, Number(req.query.limit) || 10)
@@ -585,12 +1307,193 @@ exports.getAll = async (req, res) => {
     })
 
   } catch (error) {
+    console.error(
+      'Get all orders error:',
+      error.message
+    )
+
     res.status(500).json({
       message: error.message
     })
   }
 }
 
+// ============================================
+// ADMIN: DASHBOARD STATISTICS
+// ============================================
+
+exports.getDashboardStats = async (req, res) => {
+  try {
+    await expirePendingOnlineReservations()
+
+    const [result] = await Order.aggregate([
+      {
+        $facet: {
+
+          bookingCounts: [
+            {
+              $group: {
+                _id: '$status',
+                count: { $sum: 1 }
+              }
+            }
+          ],
+
+          paymentCounts: [
+            {
+              $group: {
+                _id: '$paymentStatus',
+                count: { $sum: 1 }
+              }
+            }
+          ],
+
+          paidRevenue: [
+            {
+              $match: {
+                paymentStatus: 'paid'
+              }
+            },
+            {
+              $group: {
+                _id: null,
+                amount: { $sum: '$total' },
+                count: { $sum: 1 }
+              }
+            }
+          ],
+
+          pendingPayments: [
+            {
+              $match: {
+                paymentStatus: 'pending'
+              }
+            },
+            {
+              $group: {
+                _id: null,
+                amount: { $sum: '$total' },
+                count: { $sum: 1 }
+              }
+            }
+          ],
+
+          revenueByMethod: [
+            {
+              $match: {
+                paymentStatus: 'paid'
+              }
+            },
+            {
+              $group: {
+                _id: '$paymentMethod',
+                amount: { $sum: '$total' },
+                count: { $sum: 1 }
+              }
+            }
+          ]
+
+        }
+      }
+    ])
+
+    const stats = result || {
+      bookingCounts: [],
+      paymentCounts: [],
+      paidRevenue: [],
+      pendingPayments: [],
+      revenueByMethod: []
+    }
+
+    const bookingCounts = Object.fromEntries(
+      stats.bookingCounts.map(item => [
+        item._id,
+        item.count
+      ])
+    )
+
+    const paymentCounts = Object.fromEntries(
+      stats.paymentCounts.map(item => [
+        item._id,
+        item.count
+      ])
+    )
+
+    const revenueByMethod = Object.fromEntries(
+      stats.revenueByMethod.map(item => [
+        item._id,
+        {
+          amount: item.amount,
+          count: item.count
+        }
+      ])
+    )
+
+    const paidRevenue = stats.paidRevenue[0] || {
+      amount: 0,
+      count: 0
+    }
+
+    const pendingPayments = stats.pendingPayments[0] || {
+      amount: 0,
+      count: 0
+    }
+
+    res.json({
+
+      totalBookings: Object.values(bookingCounts)
+        .reduce((sum, count) => sum + count, 0),
+
+      bookingsByStatus: {
+        pending: bookingCounts.pending || 0,
+        confirmed: bookingCounts.confirmed || 0,
+        completed: bookingCounts.completed || 0,
+        cancelled: bookingCounts.cancelled || 0
+      },
+
+      paymentsByStatus: {
+        pending: paymentCounts.pending || 0,
+        paid: paymentCounts.paid || 0,
+        failed: paymentCounts.failed || 0,
+        refunded: paymentCounts.refunded || 0
+      },
+
+      totalPaidRevenue: paidRevenue.amount,
+      paidOrdersCount: paidRevenue.count,
+
+      pendingPaymentAmount: pendingPayments.amount,
+      pendingPaymentsCount: pendingPayments.count,
+
+      revenueByMethod: {
+        esewa: {
+          amount: revenueByMethod.esewa?.amount || 0,
+          count: revenueByMethod.esewa?.count || 0
+        },
+
+        khalti: {
+          amount: revenueByMethod.khalti?.amount || 0,
+          count: revenueByMethod.khalti?.count || 0
+        },
+
+        cod: {
+          amount: revenueByMethod.cod?.amount || 0,
+          count: revenueByMethod.cod?.count || 0
+        }
+      }
+
+    })
+
+  } catch (error) {
+    console.error(
+      'Dashboard statistics error:',
+      error
+    )
+
+    res.status(500).json({
+      message: 'Unable to calculate dashboard statistics'
+    })
+  }
+}
 
 // ============================================
 // ADMIN: UPDATE ORDER STATUS
@@ -621,14 +1524,14 @@ exports.updateStatus = async (req, res) => {
       })
     }
 
-    // Do not manually confirm unpaid eSewa orders
+    // Online payments must be verified first.
     if (
       ['confirmed', 'completed'].includes(status) &&
-      order.paymentMethod === 'esewa' &&
+      ONLINE_PAYMENT_METHODS.includes(order.paymentMethod) &&
       order.paymentStatus !== 'paid'
     ) {
       return res.status(400).json({
-        message: 'eSewa payment must be verified first'
+        message: 'Online payment must be verified first'
       })
     }
 
@@ -639,12 +1542,16 @@ exports.updateStatus = async (req, res) => {
     res.json(order)
 
   } catch (error) {
+    console.error(
+      'Update order status error:',
+      error.message
+    )
+
     res.status(400).json({
       message: error.message
     })
   }
 }
-
 
 // ============================================
 // ADMIN: DELETE ORDER
@@ -667,6 +1574,11 @@ exports.remove = async (req, res) => {
     })
 
   } catch (error) {
+    console.error(
+      'Delete order error:',
+      error.message
+    )
+
     res.status(500).json({
       message: error.message
     })

@@ -1,13 +1,15 @@
-
 import { Link } from 'react-router-dom'
 import { useCart } from '../../context/CartContext'
+import { useAuth } from '../../context/AuthContext'
 
 const formatPrice = (price) =>
   `Rs. ${Number(price || 0).toLocaleString('en-IN')}`
 
 export default function CarCard({ car }) {
   const { addToCart, toggleWishlist, isInWishlist } = useCart()
+  const { user } = useAuth()
 
+  const isAdmin = user?.role === 'admin'
   const loved = isInWishlist(car._id)
 
   return (
@@ -35,30 +37,32 @@ export default function CarCard({ car }) {
           {car.condition}
         </span>
 
-        {/* Wishlist Button */}
+        {/* Wishlist Button - Customers Only */}
 
-        <button
-          onClick={() => toggleWishlist(car)}
-          className="absolute top-3 right-3 w-8 h-8 bg-white rounded-full shadow-md flex items-center justify-center hover:scale-110 transition-transform"
-        >
-          <svg
-            className={`w-4 h-4 ${
-              loved
-                ? 'text-red-500 fill-red-500'
-                : 'text-gray-400'
-            }`}
-            fill={loved ? 'currentColor' : 'none'}
-            stroke="currentColor"
-            viewBox="0 0 24 24"
+        {!isAdmin && (
+          <button
+            onClick={() => toggleWishlist(car)}
+            className="absolute top-3 right-3 w-8 h-8 bg-white rounded-full shadow-md flex items-center justify-center hover:scale-110 transition-transform"
           >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"
-            />
-          </svg>
-        </button>
+            <svg
+              className={`w-4 h-4 ${
+                loved
+                  ? 'text-red-500 fill-red-500'
+                  : 'text-gray-400'
+              }`}
+              fill={loved ? 'currentColor' : 'none'}
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"
+              />
+            </svg>
+          </button>
+        )}
 
       </div>
 
@@ -77,13 +81,9 @@ export default function CarCard({ car }) {
         {/* Vehicle Specifications */}
 
         <div className="flex justify-between text-xs text-gray-500 mb-4">
-
           <span>⏱ {car.mileage}</span>
-
           <span>⛽ {car.fuel}</span>
-
           <span>⚙️ {car.transmission}</span>
-
         </div>
 
         {/* Price and Actions */}
@@ -104,12 +104,18 @@ export default function CarCard({ car }) {
 
           <div className="flex gap-2">
 
-            <button
-              onClick={() => addToCart(car)}
-              className="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-3 py-2 rounded-lg transition-colors"
-            >
-              Add to Cart
-            </button>
+            {/* Add to Cart - Customers Only */}
+
+            {!isAdmin && (
+              <button
+                onClick={() => addToCart(car)}
+                className="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-3 py-2 rounded-lg transition-colors"
+              >
+                Add to Cart
+              </button>
+            )}
+
+            {/* Details - Everyone */}
 
             <Link
               to={`/car/${car._id}`}
