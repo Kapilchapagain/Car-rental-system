@@ -1,6 +1,27 @@
+
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
+import {
+  Car,
+  CheckCircle2,
+  CalendarDays,
+  Clock3,
+  Users,
+  FileText,
+  Wallet,
+  CreditCard,
+  Hourglass,
+  Banknote,
+  ArrowUpRight,
+  RefreshCw,
+  LayoutDashboard
+} from 'lucide-react'
+
 import api from '../../utils/api'
+
+// ============================================
+// HELPERS
+// ============================================
 
 const formatPrice = (price) =>
   `Rs. ${Number(price || 0).toLocaleString('en-IN')}`
@@ -21,20 +42,34 @@ function formatDate(date) {
 }
 
 const STATUS_COLORS = {
-  pending: 'bg-yellow-100 text-yellow-700',
-  confirmed: 'bg-blue-100 text-blue-700',
-  completed: 'bg-green-100 text-green-700',
-  cancelled: 'bg-red-100 text-red-600'
+  pending: 'bg-amber-50 text-amber-700 border-amber-100',
+  confirmed: 'bg-blue-50 text-blue-700 border-blue-100',
+  completed: 'bg-green-50 text-green-700 border-green-100',
+  cancelled: 'bg-red-50 text-red-600 border-red-100'
 }
 
 const PAYMENT_COLORS = {
-  pending: 'bg-yellow-100 text-yellow-700',
-  paid: 'bg-green-100 text-green-700',
-  failed: 'bg-red-100 text-red-600',
-  refunded: 'bg-purple-100 text-purple-700'
+  pending: 'bg-amber-50 text-amber-700 border-amber-100',
+  paid: 'bg-green-50 text-green-700 border-green-100',
+  failed: 'bg-red-50 text-red-600 border-red-100',
+  refunded: 'bg-purple-50 text-purple-700 border-purple-100'
 }
 
-// Get booking count from the aggregation result
+// Icon background colors
+const TONES = {
+  red: 'bg-red-50 text-red-600',
+  green: 'bg-green-50 text-green-600',
+  blue: 'bg-blue-50 text-blue-600',
+  amber: 'bg-amber-50 text-amber-600',
+  indigo: 'bg-indigo-50 text-indigo-600',
+  teal: 'bg-teal-50 text-teal-600',
+  purple: 'bg-purple-50 text-purple-600',
+  emerald: 'bg-emerald-50 text-emerald-600',
+  cyan: 'bg-cyan-50 text-cyan-600',
+  orange: 'bg-orange-50 text-orange-600',
+  rose: 'bg-rose-50 text-rose-600'
+}
+
 function getStatusCount(statuses, status) {
   if (Array.isArray(statuses)) {
     return Number(
@@ -45,31 +80,129 @@ function getStatusCount(statuses, status) {
   return Number(statuses?.[status] || 0)
 }
 
-// Dashboard Statistic Card
-function StatCard({ icon, label, value, color, to }) {
+// ============================================
+// SECTION HEADING
+// ============================================
+
+function SectionHeading({ title, description }) {
+  return (
+    <div className="mb-4">
+      <h2 className="text-base font-semibold text-gray-900">
+        {title}
+      </h2>
+
+      {description && (
+        <p className="text-sm text-gray-400 mt-1">
+          {description}
+        </p>
+      )}
+    </div>
+  )
+}
+
+// ============================================
+// STATISTIC CARD
+// ============================================
+
+function StatCard({
+  icon: Icon,
+  label,
+  value,
+  to,
+  tone = 'blue'
+}) {
   return (
     <Link
       to={to}
-      className={`${color} rounded-2xl p-5 text-white hover:opacity-90 transition-opacity`}
+      className="group block bg-white border border-gray-200 rounded-xl p-5 transition-all duration-200 hover:border-gray-300 hover:shadow-md"
     >
-      <div className="flex items-center justify-between mb-4">
-        <span className="text-3xl">{icon}</span>
+      <div className="flex items-start justify-between">
 
-        <span className="text-xs font-semibold bg-white/20 px-2 py-1 rounded-full">
-          View All →
-        </span>
+        <div className={`w-11 h-11 rounded-xl flex items-center justify-center ${TONES[tone]}`}>
+          <Icon size={21} strokeWidth={1.8} />
+        </div>
+
+        <ArrowUpRight
+          size={18}
+          className="text-gray-300 group-hover:text-gray-600 transition-colors"
+        />
+
       </div>
 
-      <p className="text-3xl font-black mb-1">
-        {value}
-      </p>
+      <div className="mt-5">
 
-      <p className="text-sm font-medium opacity-80">
-        {label}
-      </p>
+        <p className="text-sm font-medium text-gray-500">
+          {label}
+        </p>
+
+        <p className="text-2xl font-bold tracking-tight text-gray-900 mt-1 break-words">
+          {value}
+        </p>
+
+      </div>
     </Link>
   )
 }
+
+// ============================================
+// PAYMENT REVENUE CARD
+// ============================================
+
+function RevenueCard({
+  icon: Icon,
+  label,
+  amount,
+  count,
+  tone
+}) {
+  return (
+    <div className="bg-gray-50 border border-gray-100 rounded-xl p-5 hover:bg-white hover:border-gray-200 transition-colors">
+
+      <div className="flex items-center gap-3">
+
+        <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${TONES[tone]}`}>
+          <Icon size={19} strokeWidth={1.8} />
+        </div>
+
+        <p className="text-sm font-medium text-gray-600">
+          {label}
+        </p>
+
+      </div>
+
+      <p className="text-xl font-bold text-gray-900 mt-5">
+        {formatPrice(amount)}
+      </p>
+
+      <p className="text-xs text-gray-400 mt-1">
+        {count} paid booking{count === 1 ? '' : 's'}
+      </p>
+
+    </div>
+  )
+}
+
+// ============================================
+// STATUS BADGE
+// ============================================
+
+function StatusBadge({ status, colors }) {
+  const value = status || 'pending'
+
+  return (
+    <span
+      className={`inline-flex items-center px-2.5 py-1 rounded-full border text-xs font-semibold capitalize whitespace-nowrap ${
+        colors[value] || 'bg-gray-50 text-gray-600 border-gray-100'
+      }`}
+    >
+      {value}
+    </span>
+  )
+}
+
+// ============================================
+// ADMIN DASHBOARD
+// ============================================
 
 export default function AdminDashboard() {
   const [stats, setStats] = useState({
@@ -89,365 +222,445 @@ export default function AdminDashboard() {
 
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    let active = true
+  // ==========================================
+  // FETCH DASHBOARD DATA
+  // ==========================================
 
-    async function fetchDashboard() {
+  async function fetchDashboard(isRefresh = false) {
+    if (isRefresh) {
+      setRefreshing(true)
+    } else {
       setLoading(true)
-      setError('')
+    }
 
-      try {
-        const results = await Promise.allSettled([
-          api.get('/cars?page=1&limit=100'),
-          api.get('/orders?page=1&limit=10'),
-          api.get('/orders/dashboard-stats'),
-          api.get('/users?limit=1'),
-          api.get('/blogs?limit=1')
-        ])
+    setError('')
 
-        if (!active) return
+    try {
+      const results = await Promise.allSettled([
+        api.get('/cars?page=1&limit=100'),
+        api.get('/orders?page=1&limit=10'),
+        api.get('/orders/dashboard-stats'),
+        api.get('/users?limit=1'),
+        api.get('/blogs?limit=1')
+      ])
 
-        const getData = (index) =>
-          results[index].status === 'fulfilled'
-            ? results[index].value.data
-            : null
+      const getData = (index) =>
+        results[index].status === 'fulfilled'
+          ? results[index].value.data
+          : null
 
-        const carsData = getData(0)
-        const ordersData = getData(1)
-        const rawStatsData = getData(2)
-        const usersData = getData(3)
-        const blogsData = getData(4)
+      const carsData = getData(0)
+      const ordersData = getData(1)
+      const rawStatsData = getData(2)
+      const usersData = getData(3)
+      const blogsData = getData(4)
 
-        // Handle either a direct response or a wrapped response
-        const dashboardData =
-          rawStatsData?.stats ||
-          rawStatsData?.data ||
-          rawStatsData ||
-          {}
+      const dashboardData =
+        rawStatsData?.stats ||
+        rawStatsData?.data ||
+        rawStatsData ||
+        {}
 
-        // Available vehicles
-        const availableCars =
-          carsData?.cars?.filter(car => car.inStock === true).length || 0
+      const carList = Array.isArray(carsData?.cars)
+        ? carsData.cars
+        : Array.isArray(carsData)
+          ? carsData
+          : []
 
-        // Booking statistics
-        const bookingsByStatus = dashboardData.bookingsByStatus || []
+      const bookingsByStatus =
+        dashboardData.bookingsByStatus || {}
 
-        // Update dashboard statistics
-        setStats({
-          cars: carsData?.total || 0,
-          availableCars,
+      const availableCars = carList.filter(
+        car => car.inStock === true
+      ).length
 
-          orders: Number(
-            dashboardData.totalBookings ?? ordersData?.total ?? 0
-          ),
+      const userTotal =
+        usersData?.total ??
+        (Array.isArray(usersData) ? usersData.length : 0)
 
-          pendingOrders: getStatusCount(
-            bookingsByStatus,
-            'pending'
-          ),
+      const blogTotal =
+        blogsData?.total ??
+        (Array.isArray(blogsData) ? blogsData.length : 0)
 
-          completedOrders: getStatusCount(
-            bookingsByStatus,
-            'completed'
-          ),
+      setStats({
+        cars: Number(carsData?.total ?? carList.length),
+        availableCars,
 
-          users: usersData?.total || 0,
-          blogs: blogsData?.total || 0,
+        orders: Number(
+          dashboardData.totalBookings ??
+          ordersData?.total ??
+          0
+        ),
 
-          // Financial statistics
-          totalPaidRevenue: Number(
-            dashboardData.totalPaidRevenue || 0
-          ),
+        pendingOrders: getStatusCount(
+          bookingsByStatus,
+          'pending'
+        ),
 
-          paidOrdersCount: Number(
-            dashboardData.paidOrdersCount || 0
-          ),
+        completedOrders: getStatusCount(
+          bookingsByStatus,
+          'completed'
+        ),
 
-          pendingPaymentAmount: Number(
-            dashboardData.pendingPaymentAmount || 0
-          ),
+        users: Number(userTotal),
+        blogs: Number(blogTotal),
 
-          pendingPaymentsCount: Number(
-            dashboardData.pendingPaymentsCount || 0
-          ),
+        totalPaidRevenue: Number(
+          dashboardData.totalPaidRevenue || 0
+        ),
 
-          revenueByMethod: dashboardData.revenueByMethod || {}
-        })
+        paidOrdersCount: Number(
+          dashboardData.paidOrdersCount || 0
+        ),
 
-        // Recent bookings
-        setOrders(ordersData?.orders || [])
+        pendingPaymentAmount: Number(
+          dashboardData.pendingPaymentAmount || 0
+        ),
 
-        // Show an error if any request failed
-        const failedRequests = results.filter(
-          result => result.status === 'rejected'
+        pendingPaymentsCount: Number(
+          dashboardData.pendingPaymentsCount || 0
+        ),
+
+        revenueByMethod:
+          dashboardData.revenueByMethod || {}
+      })
+
+      setOrders(
+        Array.isArray(ordersData?.orders)
+          ? ordersData.orders
+          : []
+      )
+
+      const failedRequests = results.filter(
+        result => result.status === 'rejected'
+      )
+
+      if (failedRequests.length === results.length) {
+        setError('Unable to load dashboard information.')
+      } else if (failedRequests.length > 0) {
+        setError(
+          'Some dashboard information could not be loaded. Please check the backend APIs.'
         )
-
-        if (failedRequests.length === results.length) {
-          setError('Unable to load dashboard information.')
-        } else if (failedRequests.length > 0) {
-          setError(
-            'Some dashboard information could not be loaded. Please check the backend APIs.'
-          )
-        }
-
-      } catch (err) {
-        console.error('Dashboard error:', err)
-
-        if (active) {
-          setError('Unable to load dashboard information.')
-        }
-      } finally {
-        if (active) {
-          setLoading(false)
-        }
       }
-    }
 
+    } catch (err) {
+      console.error('Dashboard error:', err)
+
+      setError('Unable to load dashboard information.')
+
+    } finally {
+      setLoading(false)
+      setRefreshing(false)
+    }
+  }
+
+  useEffect(() => {
     fetchDashboard()
-
-    return () => {
-      active = false
-    }
   }, [])
+
+  // ==========================================
+  // INITIAL LOADING
+  // ==========================================
 
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="w-10 h-10 border-4 border-red-600 border-t-transparent rounded-full animate-spin" />
+
+        <div className="text-center">
+          <div className="w-9 h-9 border-[3px] border-red-600 border-t-transparent rounded-full animate-spin mx-auto" />
+
+          <p className="text-sm text-gray-400 mt-4">
+            Loading dashboard...
+          </p>
+        </div>
+
       </div>
     )
   }
 
+  // ==========================================
+  // DASHBOARD UI
+  // ==========================================
+
   return (
-    <div>
+    <div className="space-y-8">
 
-      {/* Dashboard Header */}
+      {/* DASHBOARD HEADER */}
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
 
-        <div>
-          <h1 className="text-2xl font-black text-gray-900">
-            Dashboard
-          </h1>
+        <div className="flex items-center gap-3">
 
-          <p className="text-sm text-gray-400 mt-1">
-            Welcome to ZoomCar Administration
-          </p>
+          <div className="w-11 h-11 rounded-xl bg-gray-100 flex items-center justify-center text-gray-700">
+            <LayoutDashboard size={22} />
+          </div>
+
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">
+              Dashboard
+            </h1>
+
+            <p className="text-sm text-gray-500 mt-1">
+              Overview of your ZoomCar platform
+            </p>
+          </div>
+
         </div>
 
         <button
-          onClick={() => window.location.reload()}
-          className="border border-gray-200 bg-white text-gray-700 text-sm font-semibold px-4 py-2 rounded-xl hover:border-red-400 transition-colors"
+          onClick={() => fetchDashboard(true)}
+          disabled={refreshing}
+          className="inline-flex items-center justify-center gap-2 border border-gray-200 bg-white text-gray-700 text-sm font-semibold px-4 py-2.5 rounded-lg hover:bg-gray-50 hover:border-gray-300 transition-colors disabled:opacity-60"
         >
-          ↻ Refresh Dashboard
+          <RefreshCw
+            size={16}
+            className={refreshing ? 'animate-spin' : ''}
+          />
+
+          {refreshing ? 'Refreshing...' : 'Refresh'}
         </button>
 
       </div>
 
-      {/* Error Message */}
+      {/* ERROR MESSAGE */}
 
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 mb-6 text-sm">
+        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 text-sm">
           {error}
         </div>
       )}
 
-      {/* Vehicle Statistics */}
+      {/* VEHICLE OVERVIEW */}
 
-      <h2 className="text-sm font-bold text-gray-500 uppercase tracking-wide mb-3">
-        Vehicle Overview
-      </h2>
+      <section>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-8">
-
-        <StatCard
-          icon="🚗"
-          label="Total Vehicles"
-          value={stats.cars}
-          color="bg-red-600"
-          to="/admin/cars"
+        <SectionHeading
+          title="Vehicle Overview"
+          description="Current vehicle and booking information"
         />
 
-        <StatCard
-          icon="✅"
-          label="Available Vehicles"
-          value={stats.availableCars}
-          color="bg-green-600"
-          to="/admin/cars"
-        />
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
 
-        <StatCard
-          icon="📦"
-          label="Total Bookings"
-          value={stats.orders}
-          color="bg-blue-600"
-          to="/admin/orders"
-        />
+          <StatCard
+            icon={Car}
+            label="Total Vehicles"
+            value={stats.cars}
+            to="/admin/cars"
+            tone="red"
+          />
 
-        <StatCard
-          icon="⏳"
-          label="Pending Bookings"
-          value={stats.pendingOrders}
-          color="bg-yellow-600"
-          to="/admin/orders"
-        />
+          <StatCard
+            icon={CheckCircle2}
+            label="Available Vehicles"
+            value={stats.availableCars}
+            to="/admin/cars"
+            tone="green"
+          />
 
-      </div>
+          <StatCard
+            icon={CalendarDays}
+            label="Total Bookings"
+            value={stats.orders}
+            to="/admin/orders"
+            tone="blue"
+          />
 
-      {/* Platform Statistics */}
-
-      <h2 className="text-sm font-bold text-gray-500 uppercase tracking-wide mb-3">
-        Platform Overview
-      </h2>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-8">
-
-        <StatCard
-          icon="🏁"
-          label="Completed Rentals"
-          value={stats.completedOrders}
-          color="bg-indigo-600"
-          to="/admin/orders"
-        />
-
-        <StatCard
-          icon="👥"
-          label="Total Users"
-          value={stats.users}
-          color="bg-teal-600"
-          to="/admin/users"
-        />
-
-        <StatCard
-          icon="✍️"
-          label="Blog Posts"
-          value={stats.blogs}
-          color="bg-purple-600"
-          to="/admin/blogs"
-        />
-
-      </div>
-
-      {/* Financial Statistics */}
-
-      <h2 className="text-sm font-bold text-gray-500 uppercase tracking-wide mb-3">
-        Financial Overview
-      </h2>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-8">
-
-        <StatCard
-          icon="💰"
-          label="Total Paid Revenue"
-          value={formatPrice(stats.totalPaidRevenue)}
-          color="bg-emerald-600"
-          to="/admin/orders"
-        />
-
-        <StatCard
-          icon="✅"
-          label="Paid Bookings"
-          value={stats.paidOrdersCount}
-          color="bg-cyan-600"
-          to="/admin/orders"
-        />
-
-        <StatCard
-          icon="⌛"
-          label="Pending Payments"
-          value={formatPrice(stats.pendingPaymentAmount)}
-          color="bg-orange-600"
-          to="/admin/orders"
-        />
-
-        <StatCard
-          icon="📋"
-          label="Bookings Awaiting Payment"
-          value={stats.pendingPaymentsCount}
-          color="bg-rose-600"
-          to="/admin/orders"
-        />
-
-      </div>
-
-      {/* Revenue by Payment Method */}
-
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 mb-8">
-
-        <h2 className="font-bold text-gray-900 mb-1">
-          Revenue by Payment Method
-        </h2>
-
-        <p className="text-xs text-gray-400 mb-5">
-          Revenue from successfully paid bookings
-        </p>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-
-          {[
-            { key: 'esewa', label: 'eSewa' },
-            { key: 'khalti', label: 'Khalti' },
-            { key: 'cod', label: 'Cash on Delivery' }
-          ].map(method => (
-
-            <div
-              key={method.key}
-              className="bg-gray-50 rounded-xl p-4"
-            >
-              <p className="text-sm text-gray-500 font-medium">
-                {method.label}
-              </p>
-
-              <p className="text-xl font-black text-gray-900 mt-2">
-                {formatPrice(
-                  stats.revenueByMethod?.[method.key]?.amount
-                )}
-              </p>
-
-              <p className="text-xs text-gray-400 mt-1">
-                {Number(
-                  stats.revenueByMethod?.[method.key]?.count || 0
-                )} paid booking(s)
-              </p>
-            </div>
-
-          ))}
+          <StatCard
+            icon={Clock3}
+            label="Pending Bookings"
+            value={stats.pendingOrders}
+            to="/admin/orders"
+            tone="amber"
+          />
 
         </div>
 
-      </div>
+      </section>
 
-      {/* Recent Bookings */}
+      {/* PLATFORM OVERVIEW */}
 
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+      <section>
 
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        <SectionHeading
+          title="Platform Overview"
+          description="Manage customers and website content"
+        />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+
+          <StatCard
+            icon={CheckCircle2}
+            label="Completed Rentals"
+            value={stats.completedOrders}
+            to="/admin/orders"
+            tone="indigo"
+          />
+
+          <StatCard
+            icon={Users}
+            label="Registered Users"
+            value={stats.users}
+            to="/admin/users"
+            tone="teal"
+          />
+
+          <StatCard
+            icon={FileText}
+            label="Blog Posts"
+            value={stats.blogs}
+            to="/admin/blogs"
+            tone="purple"
+          />
+
+        </div>
+
+      </section>
+
+      {/* FINANCIAL OVERVIEW */}
+
+      <section>
+
+        <SectionHeading
+          title="Financial Overview"
+          description="Payment and revenue summary"
+        />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+
+          <StatCard
+            icon={Wallet}
+            label="Total Paid Revenue"
+            value={formatPrice(stats.totalPaidRevenue)}
+            to="/admin/orders"
+            tone="emerald"
+          />
+
+          <StatCard
+            icon={CreditCard}
+            label="Paid Bookings"
+            value={stats.paidOrdersCount}
+            to="/admin/orders"
+            tone="cyan"
+          />
+
+          <StatCard
+            icon={Hourglass}
+            label="Pending Payment Amount"
+            value={formatPrice(stats.pendingPaymentAmount)}
+            to="/admin/orders"
+            tone="orange"
+          />
+
+          <StatCard
+            icon={Banknote}
+            label="Awaiting Payment"
+            value={stats.pendingPaymentsCount}
+            to="/admin/orders"
+            tone="rose"
+          />
+
+        </div>
+
+      </section>
+
+      {/* REVENUE BY PAYMENT METHOD */}
+
+      <section className="bg-white border border-gray-200 rounded-xl p-5 sm:p-6">
+
+        <div className="mb-5">
+
+          <h2 className="text-base font-semibold text-gray-900">
+            Revenue by Payment Method
+          </h2>
+
+          <p className="text-sm text-gray-400 mt-1">
+            Revenue from successfully paid bookings
+          </p>
+
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+
+          <RevenueCard
+            icon={Wallet}
+            label="eSewa"
+            amount={stats.revenueByMethod?.esewa?.amount}
+            count={Number(
+              stats.revenueByMethod?.esewa?.count || 0
+            )}
+            tone="green"
+          />
+
+          <RevenueCard
+            icon={CreditCard}
+            label="Khalti"
+            amount={stats.revenueByMethod?.khalti?.amount}
+            count={Number(
+              stats.revenueByMethod?.khalti?.count || 0
+            )}
+            tone="purple"
+          />
+
+          <RevenueCard
+            icon={Banknote}
+            label="Cash on Delivery"
+            amount={stats.revenueByMethod?.cod?.amount}
+            count={Number(
+              stats.revenueByMethod?.cod?.count || 0
+            )}
+            tone="blue"
+          />
+
+        </div>
+
+      </section>
+
+      {/* RECENT BOOKINGS */}
+
+      <section className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 sm:px-6 py-5 border-b border-gray-100">
 
           <div>
-            <h2 className="font-bold text-gray-900">
+            <h2 className="text-base font-semibold text-gray-900">
               Recent Bookings
             </h2>
 
-            <p className="text-xs text-gray-400 mt-1">
+            <p className="text-sm text-gray-400 mt-1">
               Latest customer reservations
             </p>
           </div>
 
           <Link
             to="/admin/orders"
-            className="text-sm text-red-600 font-semibold hover:underline"
+            className="inline-flex items-center gap-1 text-sm text-red-600 font-semibold hover:text-red-700"
           >
-            View All
+            View all bookings
+            <ArrowUpRight size={16} />
           </Link>
 
         </div>
 
         {orders.length === 0 ? (
 
-          <div className="text-center py-10 text-gray-400 text-sm">
-            No bookings yet
+          <div className="text-center py-14">
+
+            <CalendarDays
+              size={34}
+              className="text-gray-300 mx-auto mb-3"
+            />
+
+            <p className="text-sm font-medium text-gray-500">
+              No bookings yet
+            </p>
+
+            <p className="text-xs text-gray-400 mt-1">
+              New customer bookings will appear here.
+            </p>
+
           </div>
 
         ) : (
@@ -456,7 +669,7 @@ export default function AdminDashboard() {
 
             <table className="w-full text-sm">
 
-              <thead className="bg-gray-50">
+              <thead className="bg-gray-50/80">
 
                 <tr>
                   {[
@@ -471,7 +684,7 @@ export default function AdminDashboard() {
 
                     <th
                       key={heading}
-                      className="text-left px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wide whitespace-nowrap"
+                      className="text-left px-5 py-3.5 text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap"
                     >
                       {heading}
                     </th>
@@ -482,63 +695,96 @@ export default function AdminDashboard() {
 
               </thead>
 
-              <tbody className="divide-y divide-gray-50">
+              <tbody className="divide-y divide-gray-100">
 
                 {orders.map(order => (
 
                   <tr
                     key={order._id}
-                    className="hover:bg-gray-50 transition-colors"
+                    className="hover:bg-gray-50/70 transition-colors"
                   >
 
-                    <td className="px-5 py-4 font-mono text-xs text-gray-500">
-                      {order._id?.slice(-8)}
-                    </td>
+                    {/* BOOKING ID */}
 
                     <td className="px-5 py-4">
-                      <p className="font-medium text-gray-800">
+
+                      <span className="font-mono text-xs font-medium text-gray-500">
+                        #{order._id?.slice(-8)}
+                      </span>
+
+                    </td>
+
+                    {/* CUSTOMER */}
+
+                    <td className="px-5 py-4">
+
+                      <p className="font-medium text-gray-800 whitespace-nowrap">
                         {order.user?.name || 'Guest'}
                       </p>
 
-                      <p className="text-xs text-gray-400">
+                      <p className="text-xs text-gray-400 mt-1">
                         {order.user?.email || ''}
                       </p>
+
                     </td>
+
+                    {/* VEHICLES */}
 
                     <td className="px-5 py-4 text-gray-600 whitespace-nowrap">
                       {order.items?.length || 0} vehicle(s)
                     </td>
 
+                    {/* RENTAL PERIOD */}
+
                     <td className="px-5 py-4 text-xs text-gray-600 whitespace-nowrap">
-                      {formatDate(order.rentalStartDate)}
-                      {' – '}
-                      {formatDate(order.rentalEndDate)}
+
+                      <div className="flex items-center gap-2">
+                        <CalendarDays
+                          size={14}
+                          className="text-gray-400"
+                        />
+
+                        {formatDate(order.rentalStartDate)}
+                        {' – '}
+                        {formatDate(order.rentalEndDate)}
+                      </div>
+
                     </td>
 
-                    <td className="px-5 py-4 font-bold text-gray-900 whitespace-nowrap">
+                    {/* TOTAL */}
+
+                    <td className="px-5 py-4 font-semibold text-gray-900 whitespace-nowrap">
                       {formatPrice(order.total)}
                     </td>
 
-                    <td className="px-5 py-4">
-                      <span
-                        className={`text-xs font-bold px-2 py-1 rounded-full capitalize ${
-                          PAYMENT_COLORS[order.paymentStatus] ||
-                          'bg-gray-100 text-gray-600'
-                        }`}
-                      >
-                        {order.paymentStatus || 'pending'}
-                      </span>
-                    </td>
+                    {/* PAYMENT */}
 
                     <td className="px-5 py-4">
-                      <span
-                        className={`text-xs font-bold px-2.5 py-1 rounded-full capitalize ${
-                          STATUS_COLORS[order.status] ||
-                          'bg-gray-100 text-gray-600'
-                        }`}
-                      >
-                        {order.status || 'pending'}
-                      </span>
+
+                      <div className="flex flex-col items-start gap-1.5">
+
+                        <StatusBadge
+                          status={order.paymentStatus}
+                          colors={PAYMENT_COLORS}
+                        />
+
+                        <span className="text-xs text-gray-400 capitalize">
+                          {order.paymentMethod || '—'}
+                        </span>
+
+                      </div>
+
+                    </td>
+
+                    {/* BOOKING STATUS */}
+
+                    <td className="px-5 py-4">
+
+                      <StatusBadge
+                        status={order.status}
+                        colors={STATUS_COLORS}
+                      />
+
                     </td>
 
                   </tr>
@@ -553,7 +799,22 @@ export default function AdminDashboard() {
 
         )}
 
-      </div>
+        <div className="px-5 sm:px-6 py-3 border-t border-gray-100 bg-gray-50/50 flex items-center justify-between">
+
+          <p className="text-xs text-gray-400">
+            Showing {orders.length} recent booking(s)
+          </p>
+
+          <Link
+            to="/admin/orders"
+            className="text-xs font-semibold text-gray-600 hover:text-red-600 transition-colors"
+          >
+            Manage bookings →
+          </Link>
+
+        </div>
+
+      </section>
 
     </div>
   )

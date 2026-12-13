@@ -710,6 +710,7 @@ exports.create = async (req, res) => {
 // VERIFY ESEWA PAYMENT
 // ============================================
 
+
 exports.verifyEsewa = async (req, res) => {
   try {
     const { data } = req.body || {}
@@ -726,7 +727,6 @@ exports.verifyEsewa = async (req, res) => {
       })
     }
 
-    // Decode Base64 response from eSewa.
     let paymentData
 
     try {
@@ -853,7 +853,6 @@ exports.verifyEsewa = async (req, res) => {
       })
     }
 
-    // Verify transaction directly with eSewa.
     const statusUrl =
       process.env.ESEWA_STATUS_URL ||
       'https://rc.esewa.com.np/api/epay/transaction/status/'
@@ -897,16 +896,10 @@ exports.verifyEsewa = async (req, res) => {
 
     if (order.paymentStatus === 'paid') {
       return res.json({
-        message: order.status === 'cancelled'
-          ? 'Payment was already received, but the booking is cancelled. Please contact support.'
-          : 'Payment was already verified successfully.',
-
+        message: 'Payment was already verified.',
         paymentStatus: 'paid',
-
         bookingStatus: order.status,
-
         bookingConfirmed: order.status !== 'cancelled',
-
         order
       })
     }
@@ -915,8 +908,7 @@ exports.verifyEsewa = async (req, res) => {
       order.reservationExpiresAt &&
       order.reservationExpiresAt <= new Date()
 
-    const alreadyCancelled =
-      order.status === 'cancelled'
+    const alreadyCancelled = order.status === 'cancelled'
 
     if (reservationExpired || alreadyCancelled) {
       order.paymentStatus = 'paid'
@@ -926,16 +918,11 @@ exports.verifyEsewa = async (req, res) => {
       await order.save()
 
       return res.json({
-        message: 'Payment was received, but the rental reservation has expired or been cancelled. Please contact ZoomCar support for payment resolution.',
-
+        message: 'Payment was received, but the reservation has expired or been cancelled. Please contact support.',
         paymentStatus: 'paid',
-
         bookingStatus: 'cancelled',
-
         bookingConfirmed: false,
-
         requiresRefundReview: true,
-
         order
       })
     }
@@ -948,21 +935,14 @@ exports.verifyEsewa = async (req, res) => {
 
     return res.json({
       message: 'Payment verified successfully',
-
       paymentStatus: 'paid',
-
       bookingStatus: 'confirmed',
-
       bookingConfirmed: true,
-
       order
     })
 
   } catch (error) {
-    console.error(
-      'eSewa verification error:',
-      error.message
-    )
+    console.error('eSewa verification error:', error)
 
     return res.status(500).json({
       message: 'Payment verification failed'
@@ -970,9 +950,11 @@ exports.verifyEsewa = async (req, res) => {
   }
 }
 
+
 // ============================================
 // VERIFY KHALTI PAYMENT
 // ============================================
+
 
 exports.verifyKhalti = async (req, res) => {
   try {
@@ -990,7 +972,6 @@ exports.verifyKhalti = async (req, res) => {
       })
     }
 
-    // Find the order belonging to the logged-in user.
     const order = await Order.findOne({
       pidx,
       user: req.user._id,
@@ -1003,51 +984,39 @@ exports.verifyKhalti = async (req, res) => {
       })
     }
 
-    // Verify directly with Khalti.
-    // Do not trust the browser callback status.
+    // Ask Khalti for the actual transaction status.
     const khaltiResponse = await fetch(
       `${getKhaltiBaseUrl()}/epayment/lookup/`,
       {
         method: 'POST',
-
         headers: {
           Authorization: `Key ${process.env.KHALTI_SECRET_KEY}`,
           'Content-Type': 'application/json'
         },
-
-        body: JSON.stringify({
-          pidx
-        })
+        body: JSON.stringify({ pidx })
       }
     )
 
     const khaltiData = await readJsonResponse(khaltiResponse)
+    const khaltiStatus = String(
+      khaltiData.status || ''
+    ).trim().toLowerCase()
 
-    if (!khaltiResponse.ok) {
-      console.error(
-        'Khalti lookup error:',
-        khaltiData
-      )
-
-      return res.status(502).json({
-        message: 'Unable to verify payment with Khalti'
-      })
-    }
-
-    // Check payment reference.
-    if (khaltiData.pidx !== order.pidx) {
+    // Validate payment reference.
+    if (
+      khaltiData.pidx &&
+      khaltiData.pidx !== order.pidx
+    ) {
       return res.status(400).json({
         message: 'Khalti payment reference does not match'
       })
     }
 
-    const khaltiStatus = khaltiData.status
-
     // ========================================
     // COMPLETED PAYMENT
     // ========================================
 
-    if (khaltiStatus === 'Completed') {
+    if (khaltiStatus === 'completed') {
       const paidAmount = Number(khaltiData.total_amount)
 
       const expectedAmount = Math.round(
@@ -1055,6 +1024,7 @@ exports.verifyKhalti = async (req, res) => {
       )
 
       if (
+        !khaltiResponse.ok ||
         !Number.isFinite(paidAmount) ||
         paidAmount !== expectedAmount
       ) {
@@ -1080,19 +1050,18 @@ exports.verifyKhalti = async (req, res) => {
         })
       }
 
-      const bookingConfirmed =
-        updatedOrder.status === 'confirmed' ||
-        updatedOrder.status === 'completed'
+      const bookingConfirmed = [
+        'confirmed',
+        'completed'
+      ].includes(updatedOrder.status)
 
       return res.json({
         message: bookingConfirmed
           ? 'Khalti payment verified successfully.'
-          : 'Payment was received, but the booking reservation has expired or been cancelled. Please contact ZoomCar support.',
+          : 'Payment was received, but the booking has expired or been cancelled. Please contact support.',
 
         paymentStatus: updatedOrder.paymentStatus,
-
         bookingStatus: updatedOrder.status,
-
         bookingConfirmed,
 
         requiresRefundReview:
@@ -1104,61 +1073,38 @@ exports.verifyKhalti = async (req, res) => {
     }
 
     // ========================================
-    // REFUNDED PAYMENT
+    // CANCELLED OR EXPIRED PAYMENT
     // ========================================
 
     if (
-      khaltiStatus === 'Refunded' ||
-      khaltiStatus === 'Partially refunded'
+      [
+        'user canceled',
+        'canceled',
+        'cancelled',
+        'expired',
+        'failed'
+      ].includes(khaltiStatus)
     ) {
-      const refundedOrder = await Order.findOneAndUpdate(
-        {
-          _id: order._id
-        },
-        {
-          $set: {
-            paymentStatus: 'refunded',
-            status: 'cancelled',
+      // Never downgrade a payment that was already received.
+      if (
+        order.paymentStatus === 'paid' ||
+        order.paymentStatus === 'refunded'
+      ) {
+        return res.json({
+          message: 'This order already has a recorded payment.',
+          paymentStatus: order.paymentStatus,
+          bookingStatus: order.status,
+          bookingConfirmed: [
+            'confirmed',
+            'completed'
+          ].includes(order.status),
+          order
+        })
+      }
 
-            gatewayReference:
-              khaltiData.transaction_id ||
-              order.gatewayReference ||
-              null
-          }
-        },
-        {
-          new: true
-        }
-      )
-
-      return res.json({
-        message: 'This Khalti payment has been refunded. The booking is not confirmed.',
-
-        paymentStatus: 'refunded',
-
-        bookingStatus: 'cancelled',
-
-        bookingConfirmed: false,
-
-        order: refundedOrder
-      })
-    }
-
-    // ========================================
-    // FAILED / CANCELLED / EXPIRED PAYMENT
-    // ========================================
-
-    if (
-      khaltiStatus === 'Expired' ||
-      khaltiStatus === 'User canceled' ||
-      khaltiStatus === 'Canceled' ||
-      khaltiStatus === 'Cancelled' ||
-      khaltiStatus === 'Failed'
-    ) {
       const failedOrder = await Order.findOneAndUpdate(
         {
           _id: order._id,
-
           paymentStatus: {
             $nin: ['paid', 'refunded']
           }
@@ -1177,13 +1123,11 @@ exports.verifyKhalti = async (req, res) => {
       const latestOrder =
         failedOrder || await Order.findById(order._id)
 
-      return res.status(400).json({
-        message: 'Khalti payment was not completed.',
+      return res.json({
+        message: 'Khalti payment was cancelled, expired, or unsuccessful.',
 
-        paymentStatus: latestOrder?.paymentStatus || 'failed',
-
-        bookingStatus: latestOrder?.status || 'cancelled',
-
+        paymentStatus: latestOrder.paymentStatus,
+        bookingStatus: latestOrder.status,
         bookingConfirmed: false,
 
         order: latestOrder
@@ -1191,50 +1135,74 @@ exports.verifyKhalti = async (req, res) => {
     }
 
     // ========================================
-    // PENDING / INITIATED PAYMENT
+    // REFUNDED PAYMENT
+    // ========================================
+
+    if (khaltiStatus === 'refunded') {
+      const refundedOrder = await Order.findOneAndUpdate(
+        {
+          _id: order._id
+        },
+        {
+          $set: {
+            paymentStatus: 'refunded',
+            status: 'cancelled'
+          }
+        },
+        {
+          new: true
+        }
+      )
+
+      return res.json({
+        message: 'Khalti payment has been refunded.',
+
+        paymentStatus: 'refunded',
+        bookingStatus: 'cancelled',
+        bookingConfirmed: false,
+
+        order: refundedOrder
+      })
+    }
+
+    // ========================================
+    // PENDING OR INITIATED PAYMENT
     // ========================================
 
     if (
-      khaltiStatus === 'Pending' ||
-      khaltiStatus === 'Initiated'
+      khaltiStatus === 'pending' ||
+      khaltiStatus === 'initiated'
     ) {
       return res.status(202).json({
-        message: 'Khalti payment is still pending. Please check again later.',
+        message: 'Payment is still pending. Please check again later.',
 
         paymentStatus: order.paymentStatus,
-
         bookingStatus: order.status,
-
         bookingConfirmed: false,
 
         order
       })
     }
 
-    // Unknown status: hold the booking.
-    return res.status(202).json({
-      message: `Khalti returned an unrecognised payment status: ${khaltiStatus || 'Unknown'}. Please contact support.`,
+    // Unknown response or API error.
+    console.error('Khalti lookup response:', khaltiData)
 
-      paymentStatus: order.paymentStatus,
-
-      bookingStatus: order.status,
-
-      bookingConfirmed: false,
-
-      order
+    return res.status(502).json({
+      message:
+        khaltiData.detail ||
+        'Unable to determine Khalti payment status.'
     })
 
   } catch (error) {
-    console.error(
-      'Khalti verification error:',
-      error
-    )
+    console.error('Khalti verification error:', error)
 
     return res.status(500).json({
       message: 'Khalti payment verification failed'
     })
   }
 }
+
+
 
 // ============================================
 // GET LOGGED-IN USER'S ORDERS

@@ -1,6 +1,6 @@
 
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { useNavigate, useLocation } from 'react-router-dom'
 import {
   Smartphone,
   Wallet,
@@ -15,7 +15,10 @@ import api from '../utils/api'
 const formatPrice = (price) =>
   `Rs. ${Number(price || 0).toLocaleString('en-IN')}`
 
-// Get today's date in YYYY-MM-DD format
+// ============================================
+// GET TODAY'S DATE
+// ============================================
+
 function getTodayDate() {
   const today = new Date()
 
@@ -26,7 +29,10 @@ function getTodayDate() {
   return `${year}-${month}-${day}`
 }
 
-// Calculate rental days
+// ============================================
+// CALCULATE RENTAL DAYS
+// ============================================
+
 function calculateRentalDays(startDate, endDate) {
   if (!startDate || !endDate || endDate <= startDate) {
     return 0
@@ -38,14 +44,47 @@ function calculateRentalDays(startDate, endDate) {
   return (end - start) / (24 * 60 * 60 * 1000)
 }
 
+// ============================================
+// CHECKOUT PAGE
+// ============================================
+
 export default function CheckoutPage() {
-  const { cartItems, clearCart } = useCart()
+  const {
+    cartItems,
+    clearCart,
+    rentalDates,
+    setRentalDates
+  } = useCart()
+
   const { user } = useAuth()
+
   const navigate = useNavigate()
+  const location = useLocation()
+
+  // ==========================================
+  // GET SAVED RENTAL DATES
+  // ==========================================
+
+  // Prefer dates passed directly from Book Now.
+  // Otherwise use dates saved in CartContext.
+
+  const selectedStartDate =
+    location.state?.rentalStartDate ||
+    rentalDates?.rentalStartDate ||
+    ''
+
+  const selectedEndDate =
+    location.state?.rentalEndDate ||
+    rentalDates?.rentalEndDate ||
+    ''
 
   const [step, setStep] = useState(1)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
+  // ==========================================
+  // CUSTOMER AND RENTAL FORM
+  // ==========================================
 
   const [form, setForm] = useState({
     firstName: user?.name?.split(' ')[0] || '',
@@ -56,25 +95,53 @@ export default function CheckoutPage() {
     city: '',
     state: '',
     zip: '',
-    rentalStartDate: '',
-    rentalEndDate: '',
+
+    rentalStartDate: selectedStartDate,
+    rentalEndDate: selectedEndDate,
+
     payMethod: 'khalti'
   })
 
-  // Daily rental price of all selected vehicles
+  // ==========================================
+  // SYNC DATES WITH CART CONTEXT
+  // ==========================================
+
+  useEffect(() => {
+    if (
+      selectedStartDate !== rentalDates?.rentalStartDate ||
+      selectedEndDate !== rentalDates?.rentalEndDate
+    ) {
+      setRentalDates({
+        rentalStartDate: selectedStartDate,
+        rentalEndDate: selectedEndDate
+      })
+    }
+  }, [
+    selectedStartDate,
+    selectedEndDate,
+    rentalDates,
+    setRentalDates
+  ])
+
+  // ==========================================
+  // RENTAL CALCULATIONS
+  // ==========================================
+
   const dailyTotal = cartItems.reduce(
     (sum, car) => sum + Number(car.price || 0),
     0
   )
 
-  // Rental duration
   const rentalDays = calculateRentalDays(
     form.rentalStartDate,
     form.rentalEndDate
   )
 
-  // Estimated rental amount
   const estimatedTotal = dailyTotal * rentalDays
+
+  // ==========================================
+  // UPDATE FORM
+  // ==========================================
 
   function update(e) {
     const { name, value } = e.target
@@ -83,11 +150,48 @@ export default function CheckoutPage() {
       ...prev,
       [name]: value
     }))
+
+    // Keep rental dates synchronized with CartContext.
+    if (
+      name === 'rentalStartDate' ||
+      name === 'rentalEndDate'
+    ) {
+      setRentalDates({
+        [name]: value
+      })
+    }
   }
 
-  // ============================================
+  // ==========================================
+  // PICKUP DATE CHANGE
+  // ==========================================
+
+  function handlePickupDateChange(e) {
+    const value = e.target.value
+
+    const nextEndDate =
+      form.rentalEndDate &&
+      form.rentalEndDate > value
+        ? form.rentalEndDate
+        : ''
+
+    setForm(prev => ({
+      ...prev,
+      rentalStartDate: value,
+      rentalEndDate: nextEndDate
+    }))
+
+    setRentalDates({
+      rentalStartDate: value,
+      rentalEndDate: nextEndDate
+    })
+
+    setError('')
+  }
+
+  // ==========================================
   // VALIDATE CUSTOMER DETAILS
-  // ============================================
+  // ==========================================
 
   function continueToPayment() {
     const requiredFields = [
@@ -183,7 +287,7 @@ export default function CheckoutPage() {
       throw new Error('Invalid Khalti payment information.')
     }
 
-    // Validate the returned payment URL
+    // Validate the returned payment URL.
     const paymentUrl = new URL(payment.paymentUrl)
 
     const allowedHosts = [
@@ -199,7 +303,7 @@ export default function CheckoutPage() {
     }
 
     // Do not clear cart here.
-    // Clear it only after backend payment verification.
+    // Clear it only after successful payment verification.
     window.location.assign(paymentUrl.toString())
   }
 
@@ -290,6 +394,7 @@ export default function CheckoutPage() {
   if (cartItems.length === 0 && step !== 3) {
     return (
       <main className="pt-16 min-h-screen flex items-center justify-center bg-gray-50">
+
         <div className="text-center">
 
           <p className="text-xl font-bold text-gray-700 mb-4">
@@ -304,6 +409,7 @@ export default function CheckoutPage() {
           </button>
 
         </div>
+
       </main>
     )
   }
@@ -315,6 +421,7 @@ export default function CheckoutPage() {
   if (step === 3) {
     return (
       <main className="pt-16 min-h-screen bg-gray-50 flex items-center justify-center">
+
         <div className="bg-white rounded-3xl p-10 text-center max-w-md shadow-xl">
 
           <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
@@ -353,6 +460,7 @@ export default function CheckoutPage() {
           </div>
 
         </div>
+
       </main>
     )
   }
@@ -370,7 +478,7 @@ export default function CheckoutPage() {
           Vehicle Rental Checkout
         </h1>
 
-        {/* Progress Steps */}
+        {/* PROGRESS STEPS */}
 
         <div className="flex items-center gap-2 mb-10">
 
@@ -479,13 +587,15 @@ export default function CheckoutPage() {
 
                 </div>
 
-                {/* Rental Dates */}
+                {/* RENTAL DATES */}
 
                 <h2 className="text-lg font-bold text-gray-900 mt-8 mb-4">
                   Rental Period
                 </h2>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+                  {/* PICKUP DATE */}
 
                   <div>
 
@@ -498,25 +608,13 @@ export default function CheckoutPage() {
                       name="rentalStartDate"
                       min={getTodayDate()}
                       value={form.rentalStartDate}
-                      onChange={e => {
-                        const value = e.target.value
-
-                        setForm(prev => ({
-                          ...prev,
-                          rentalStartDate: value,
-                          rentalEndDate:
-                            prev.rentalEndDate &&
-                            prev.rentalEndDate > value
-                              ? prev.rentalEndDate
-                              : ''
-                        }))
-
-                        setError('')
-                      }}
+                      onChange={handlePickupDateChange}
                       className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
                     />
 
                   </div>
+
+                  {/* RETURN DATE */}
 
                   <div>
 
@@ -533,14 +631,15 @@ export default function CheckoutPage() {
                         update(e)
                         setError('')
                       }}
-                      className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+                      disabled={!form.rentalStartDate}
+                      className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-red-500 disabled:bg-gray-50 disabled:text-gray-400"
                     />
 
                   </div>
 
                 </div>
 
-                {/* Rental Duration */}
+                {/* RENTAL DURATION */}
 
                 {rentalDays > 0 && (
                   <div className="bg-green-50 border border-green-200 rounded-xl p-4 mt-4">
@@ -585,7 +684,7 @@ export default function CheckoutPage() {
                   Payment Method
                 </h2>
 
-                {/* Payment Options */}
+                {/* PAYMENT OPTIONS */}
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
 
@@ -599,6 +698,7 @@ export default function CheckoutPage() {
                         ...prev,
                         payMethod: 'khalti'
                       }))
+
                       setError('')
                     }}
                     className={`py-4 px-3 rounded-xl border-2 text-sm font-semibold transition-all ${
@@ -628,6 +728,7 @@ export default function CheckoutPage() {
                         ...prev,
                         payMethod: 'esewa'
                       }))
+
                       setError('')
                     }}
                     className={`py-4 px-3 rounded-xl border-2 text-sm font-semibold transition-all ${
@@ -657,6 +758,7 @@ export default function CheckoutPage() {
                         ...prev,
                         payMethod: 'cod'
                       }))
+
                       setError('')
                     }}
                     className={`py-4 px-3 rounded-xl border-2 text-sm font-semibold transition-all ${
@@ -678,7 +780,7 @@ export default function CheckoutPage() {
 
                 </div>
 
-                {/* Khalti Information */}
+                {/* KHALTI INFORMATION */}
 
                 {form.payMethod === 'khalti' && (
 
@@ -697,7 +799,7 @@ export default function CheckoutPage() {
 
                 )}
 
-                {/* eSewa Information */}
+                {/* ESEWA INFORMATION */}
 
                 {form.payMethod === 'esewa' && (
 
@@ -715,7 +817,7 @@ export default function CheckoutPage() {
 
                 )}
 
-                {/* COD Information */}
+                {/* COD INFORMATION */}
 
                 {form.payMethod === 'cod' && (
 
@@ -740,7 +842,7 @@ export default function CheckoutPage() {
                   </p>
                 )}
 
-                {/* Payment Actions */}
+                {/* PAYMENT ACTIONS */}
 
                 <div className="flex gap-3 mt-6">
 
