@@ -18,6 +18,10 @@ import ContactPage from './pages/ContactPage'
 import { BlogListPage, BlogDetailPage } from './pages/BlogPage'
 import { LoginPage, RegisterPage } from './pages/AuthPages'
 
+// Profile Pages
+import AdminProfile from './pages/admin/AdminProfile'
+import CustomerProfile from './pages/CustomerProfile'
+
 // Payment Pages
 import EsewaSuccessPage from './pages/EsewaSuccessPage'
 import PaymentFailedPage from './pages/PaymentFailedPage'
@@ -32,6 +36,9 @@ import AdminBlogs from './pages/admin/AdminBlogs'
 import AdminUsers from './pages/admin/AdminUsers'
 
 
+import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordResetPages'
+
+
 // ============================================
 // LOADING SCREEN
 // ============================================
@@ -42,6 +49,30 @@ function LoadingScreen() {
       <div className="w-10 h-10 border-4 border-red-600 border-t-transparent rounded-full animate-spin" />
     </div>
   )
+}
+
+
+// ============================================
+// CUSTOMER-ONLY ROUTE
+// ============================================
+
+function CustomerOnlyRoute({ children }) {
+  const { user, isAdmin, authLoading } = useAuth()
+
+  if (authLoading) {
+    return <LoadingScreen />
+  }
+
+  if (!user) {
+    return <Navigate to="/login" replace />
+  }
+
+  // Prevent administrators from accessing customer pages.
+  if (isAdmin || user.role === 'admin') {
+    return <Navigate to="/admin" replace />
+  }
+
+  return children
 }
 
 
@@ -61,32 +92,6 @@ function PublicLayout({ children }) {
       <Footer />
     </>
   )
-}
-
-
-// ============================================
-// CUSTOMER-ONLY ROUTE
-// ============================================
-
-function CustomerOnlyRoute({ children }) {
-  const { user, isAdmin, authLoading } = useAuth()
-
-  // Wait for authentication verification
-  if (authLoading) {
-    return <LoadingScreen />
-  }
-
-  // Redirect guests to login
-  if (!user) {
-    return <Navigate to="/login" replace />
-  }
-
-  // Prevent admins from accessing customer pages
-  if (isAdmin || user.role === 'admin') {
-    return <Navigate to="/admin" replace />
-  }
-
-  return children
 }
 
 
@@ -187,6 +192,32 @@ export default function App() {
           />
 
 
+          {/* PASSWORD RECOVERY */}
+
+<Route
+  path="/forgot-password"
+  element={<ForgotPasswordPage />}
+/>
+
+<Route
+  path="/reset-password/:token"
+  element={<ResetPasswordPage />}
+/>
+
+          {/* Customer Profile */}
+
+          <Route
+            path="/profile"
+            element={
+              <CustomerOnlyRoute>
+                <PublicLayout>
+                  <CustomerProfile />
+                </PublicLayout>
+              </CustomerOnlyRoute>
+            }
+          />
+
+
           {/* ================================== */}
           {/* PAYMENT PAGES */}
           {/* ================================== */}
@@ -210,13 +241,13 @@ export default function App() {
           />
 
           <Route
-  path="/payment/khalti/success"
-  element={
-    <PublicLayout>
-      <KhaltiSuccessPage />
-    </PublicLayout>
-  }
-/>
+            path="/payment/khalti/success"
+            element={
+              <PublicLayout>
+                <KhaltiSuccessPage />
+              </PublicLayout>
+            }
+          />
 
 
           {/* ================================== */}
@@ -242,6 +273,7 @@ export default function App() {
             path="/admin"
             element={<AdminLayout />}
           >
+
             <Route
               index
               element={<AdminDashboard />}
@@ -265,6 +297,13 @@ export default function App() {
             <Route
               path="users"
               element={<AdminUsers />}
+            />
+
+            {/* Admin Profile */}
+
+            <Route
+              path="profile"
+              element={<AdminProfile />}
             />
 
           </Route>

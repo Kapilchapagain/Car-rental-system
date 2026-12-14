@@ -27,7 +27,6 @@ export function AuthProvider({ children }) {
     async function verifySession() {
       const token = sessionStorage.getItem('token')
 
-      // No saved token
       if (!token) {
         sessionStorage.removeItem('user')
         setAuthLoading(false)
@@ -35,14 +34,12 @@ export function AuthProvider({ children }) {
       }
 
       try {
-        // Verify token and get latest user information
         const { data } = await api.get('/auth/me')
 
         if (!active) return
 
         setUser(data)
 
-        // Update stored user information
         sessionStorage.setItem(
           'user',
           JSON.stringify(data)
@@ -56,7 +53,6 @@ export function AuthProvider({ children }) {
           error.message
         )
 
-        // Clear invalid or expired sessions
         if (error.response?.status === 401) {
           sessionStorage.removeItem('token')
           sessionStorage.removeItem('user')
@@ -118,6 +114,47 @@ export function AuthProvider({ children }) {
   }
 
   // ============================================
+  // UPDATE PROFILE
+  // ============================================
+
+  async function updateProfile(profileData) {
+    const { data } = await api.put(
+      '/auth/profile',
+      profileData
+    )
+
+    const updatedUser = {
+      ...user,
+      ...data.user
+    }
+
+    setUser(updatedUser)
+
+    sessionStorage.setItem(
+      'user',
+      JSON.stringify(updatedUser)
+    )
+
+    return data
+  }
+
+  // ============================================
+  // CHANGE PASSWORD
+  // ============================================
+
+  async function changePassword(currentPassword, newPassword) {
+    const { data } = await api.put(
+      '/auth/change-password',
+      {
+        currentPassword,
+        newPassword
+      }
+    )
+
+    return data
+  }
+
+  // ============================================
   // LOGOUT
   // ============================================
 
@@ -141,6 +178,8 @@ export function AuthProvider({ children }) {
         user,
         login,
         register,
+        updateProfile,
+        changePassword,
         logout,
         isAdmin,
         authLoading

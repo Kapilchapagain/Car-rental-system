@@ -87,7 +87,10 @@ export default function AdminOrders() {
   const PER = 10
   const totalPages = Math.max(1, Math.ceil(total / PER))
 
-  // Fetch orders
+  // ============================================
+  // FETCH ORDERS
+  // ============================================
+
   useEffect(() => {
     let active = true
 
@@ -138,7 +141,10 @@ export default function AdminOrders() {
     }
   }, [page, filter])
 
-  // Update order status
+  // ============================================
+  // UPDATE BOOKING STATUS
+  // ============================================
+
   async function updateStatus(id, status) {
     setUpdatingId(id)
     setActionError('')
@@ -168,7 +174,45 @@ export default function AdminOrders() {
     }
   }
 
-  // Change filter
+  // ============================================
+  // MARK COD PAYMENT AS PAID
+  // ============================================
+
+  async function markCodPaid(id) {
+    setUpdatingId(id)
+    setActionError('')
+
+    try {
+      const { data } = await api.put(
+        `/orders/${id}/mark-paid`
+      )
+
+      setOrders(prev =>
+        prev.map(order =>
+          order._id === id
+            ? {
+                ...order,
+                paymentStatus: data.paymentStatus
+              }
+            : order
+        )
+      )
+
+    } catch (err) {
+      setActionError(
+        err.response?.data?.message ||
+        'Unable to update payment status.'
+      )
+
+    } finally {
+      setUpdatingId(null)
+    }
+  }
+
+  // ============================================
+  // CHANGE FILTER
+  // ============================================
+
   function changeFilter(status) {
     setFilter(status)
     setPage(1)
@@ -178,7 +222,7 @@ export default function AdminOrders() {
   return (
     <div>
 
-      {/* Page Header */}
+      {/* PAGE HEADER */}
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
 
@@ -194,7 +238,7 @@ export default function AdminOrders() {
 
       </div>
 
-      {/* Status Filter Tabs */}
+      {/* STATUS FILTER TABS */}
 
       <div className="flex gap-2 mb-5 flex-wrap">
 
@@ -216,7 +260,7 @@ export default function AdminOrders() {
 
       </div>
 
-      {/* Error Messages */}
+      {/* ERROR MESSAGES */}
 
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 mb-5 text-sm">
@@ -230,11 +274,11 @@ export default function AdminOrders() {
         </div>
       )}
 
-      {/* Orders Container */}
+      {/* ORDERS CONTAINER */}
 
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
 
-        {/* Loading */}
+        {/* LOADING */}
 
         {loading ? (
 
@@ -244,7 +288,7 @@ export default function AdminOrders() {
 
         ) : orders.length === 0 ? (
 
-          /* Empty State */
+          /* EMPTY STATE */
 
           <div className="text-center py-16 text-gray-400">
             <p className="text-lg font-semibold">
@@ -258,7 +302,7 @@ export default function AdminOrders() {
 
         ) : (
 
-          /* Booking List */
+          /* BOOKING LIST */
 
           <div className="divide-y divide-gray-50">
 
@@ -276,11 +320,11 @@ export default function AdminOrders() {
                   className="p-5 hover:bg-gray-50 transition-colors"
                 >
 
-                  {/* Booking Header */}
+                  {/* BOOKING HEADER */}
 
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
 
-                    {/* Customer Information */}
+                    {/* CUSTOMER INFORMATION */}
 
                     <div>
 
@@ -298,7 +342,7 @@ export default function AdminOrders() {
 
                     </div>
 
-                    {/* Amount and Status */}
+                    {/* AMOUNT AND STATUS */}
 
                     <div className="flex flex-wrap items-center gap-3 sm:gap-4">
 
@@ -315,7 +359,7 @@ export default function AdminOrders() {
                         </p>
                       </div>
 
-                      {/* Booking Status */}
+                      {/* BOOKING STATUS */}
 
                       <select
                         value={order.status}
@@ -339,7 +383,7 @@ export default function AdminOrders() {
                         ))}
                       </select>
 
-                      {/* Expand Details */}
+                      {/* EXPAND DETAILS */}
 
                       <button
                         onClick={() =>
@@ -360,13 +404,13 @@ export default function AdminOrders() {
 
                   </div>
 
-                  {/* Expanded Booking Details */}
+                  {/* EXPANDED BOOKING DETAILS */}
 
                   {expanded === order._id && (
 
                     <div className="mt-5 pt-5 border-t border-gray-100">
 
-                      {/* Vehicle Details */}
+                      {/* VEHICLE DETAILS */}
 
                       <div className="mb-6">
 
@@ -421,7 +465,7 @@ export default function AdminOrders() {
 
                       </div>
 
-                      {/* Rental Period */}
+                      {/* RENTAL PERIOD */}
 
                       <div className="bg-gray-50 rounded-xl p-4 mb-5">
 
@@ -467,7 +511,7 @@ export default function AdminOrders() {
 
                       </div>
 
-                      {/* Customer Contact and Address */}
+                      {/* CUSTOMER CONTACT AND ADDRESS */}
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-5">
 
@@ -512,7 +556,7 @@ export default function AdminOrders() {
 
                       </div>
 
-                      {/* Payment Details */}
+                      {/* PAYMENT DETAILS */}
 
                       <div className="bg-gray-50 rounded-xl p-4 mb-5">
 
@@ -528,11 +572,7 @@ export default function AdminOrders() {
                             </p>
 
                             <p className="text-sm font-semibold text-gray-800">
-                              {{
-                                esewa: 'eSewa',
-                                khalti: 'Khalti',
-                                cod: 'Cash on Delivery'
-                              }[order.paymentMethod] || 'Not specified'}
+                              {getPaymentMethod(order.paymentMethod)}
                             </p>
                           </div>
 
@@ -563,9 +603,32 @@ export default function AdminOrders() {
 
                         </div>
 
+                        {/* MARK COD PAYMENT AS PAID */}
+
+                        {order.paymentMethod === 'cod' &&
+                         order.paymentStatus === 'pending' &&
+                         ['confirmed', 'completed'].includes(order.status) && (
+
+                          <div className="flex justify-end mt-4">
+
+                            <button
+                              type="button"
+                              onClick={() => markCodPaid(order._id)}
+                              disabled={updatingId === order._id}
+                              className="px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold rounded-xl disabled:opacity-50 transition-colors"
+                            >
+                              {updatingId === order._id
+                                ? 'Updating...'
+                                : 'Mark as Paid'}
+                            </button>
+
+                          </div>
+
+                        )}
+
                       </div>
 
-                      {/* Order Summary */}
+                      {/* ORDER SUMMARY */}
 
                       <div className="flex flex-col sm:flex-row justify-between gap-4 pt-4 border-t border-gray-100">
 
@@ -610,7 +673,7 @@ export default function AdminOrders() {
 
         )}
 
-        {/* Pagination */}
+        {/* PAGINATION */}
 
         {!loading && totalPages > 1 && (
 
@@ -649,4 +712,3 @@ export default function AdminOrders() {
     </div>
   )
 }
-  

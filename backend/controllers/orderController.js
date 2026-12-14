@@ -1552,3 +1552,69 @@ exports.remove = async (req, res) => {
     })
   }
 }
+
+// ============================================
+// ADMIN: MARK COD PAYMENT AS PAID
+// ============================================
+
+exports.markCodPaid = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id)
+
+    if (!order) {
+      return res.status(404).json({
+        message: 'Order not found'
+      })
+    }
+
+    // Only COD payments can be manually marked as paid.
+    if (order.paymentMethod !== 'cod') {
+      return res.status(400).json({
+        message: 'Only COD payments can be manually updated.'
+      })
+    }
+
+    if (order.status === 'cancelled') {
+      return res.status(400).json({
+        message: 'Cannot mark a cancelled booking as paid.'
+      })
+    }
+
+    // Prevent unnecessary repeated updates.
+    if (order.paymentStatus === 'paid') {
+      return res.json({
+        message: 'Payment is already marked as paid.',
+        paymentStatus: order.paymentStatus
+      })
+    }
+
+    if (!['confirmed', 'completed'].includes(order.status)) {
+      return res.status(400).json({
+        message: 'Confirm the booking before marking it as paid.'
+      })
+    }
+
+    if (order.paymentStatus !== 'pending') {
+      return res.status(400).json({
+        message: 'This payment cannot be marked as paid.'
+      })
+    }
+
+    order.paymentStatus = 'paid'
+
+    await order.save()
+
+    res.json({
+      message: 'COD payment marked as paid successfully.',
+      paymentStatus: order.paymentStatus,
+      order
+    })
+
+  } catch (error) {
+    console.error('Mark COD payment error:', error)
+
+    res.status(500).json({
+      message: 'Unable to update payment status.'
+    })
+  }
+}

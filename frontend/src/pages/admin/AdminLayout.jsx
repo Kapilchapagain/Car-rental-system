@@ -14,6 +14,7 @@ import {
   ClipboardList,
   FileText,
   Users,
+  UserCircle,
   LogOut,
   Menu,
   X,
@@ -22,13 +23,22 @@ import {
 
 import { useAuth } from '../../context/AuthContext'
 
+// ============================================
+// ADMIN MENU
+// ============================================
+
 const MENU = [
   { label: 'Dashboard', to: '/admin', icon: LayoutDashboard },
   { label: 'Cars', to: '/admin/cars', icon: Car },
   { label: 'Orders', to: '/admin/orders', icon: ClipboardList },
   { label: 'Blog Posts', to: '/admin/blogs', icon: FileText },
-  { label: 'Users', to: '/admin/users', icon: Users }
+  { label: 'Users', to: '/admin/users', icon: Users },
+  { label: 'My Profile', to: '/admin/profile', icon: UserCircle }
 ]
+
+// ============================================
+// ADMIN LAYOUT
+// ============================================
 
 export default function AdminLayout() {
   const { user, logout, isAdmin, authLoading } = useAuth()
@@ -38,7 +48,10 @@ export default function AdminLayout() {
 
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
-  // Wait for session verification
+  // ============================================
+  // SESSION VERIFICATION
+  // ============================================
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -47,25 +60,33 @@ export default function AdminLayout() {
     )
   }
 
-  // Redirect guests to login
+  // Redirect guests to login.
   if (!user) {
     return <Navigate to="/login" replace />
   }
 
-  // Prevent customers from accessing admin pages
+  // Prevent customers from accessing admin pages.
   if (user.role !== 'admin' || !isAdmin) {
     return <Navigate to="/" replace />
   }
+
+  // ============================================
+  // LOGOUT
+  // ============================================
 
   function handleLogout() {
     logout()
     navigate('/')
   }
 
+  // ============================================
+  // PAGE UI
+  // ============================================
+
   return (
     <div className="min-h-screen bg-gray-100 flex">
 
-      {/* Sidebar */}
+      {/* SIDEBAR */}
 
       <aside
         className={`fixed inset-y-0 left-0 z-40 w-64 bg-gray-900 text-white flex flex-col transform transition-transform duration-300 ${
@@ -73,7 +94,7 @@ export default function AdminLayout() {
         } lg:translate-x-0 lg:static lg:inset-auto`}
       >
 
-        {/* Logo */}
+        {/* LOGO */}
 
         <div className="flex items-center justify-between px-6 py-5 border-b border-gray-800">
 
@@ -98,12 +119,13 @@ export default function AdminLayout() {
 
         </div>
 
-        {/* Navigation Menu */}
+        {/* NAVIGATION MENU */}
 
         <nav className="flex-1 px-4 py-6 space-y-1">
 
           {MENU.map(item => {
             const Icon = item.icon
+
             const active = location.pathname === item.to
 
             return (
@@ -118,6 +140,7 @@ export default function AdminLayout() {
                 }`}
               >
                 <Icon size={19} strokeWidth={2} />
+
                 {item.label}
               </Link>
             )
@@ -125,17 +148,18 @@ export default function AdminLayout() {
 
         </nav>
 
-        {/* Admin Profile */}
+        {/* ADMIN INFORMATION */}
 
         <div className="px-4 py-4 border-t border-gray-800">
 
           <div className="flex items-center gap-3 px-4 py-2 mb-2">
 
-            <div className="w-8 h-8 bg-red-600 rounded-full flex items-center justify-center text-xs font-black">
-              {user.name?.charAt(0).toUpperCase()}
+            <div className="w-9 h-9 bg-red-600 rounded-full flex items-center justify-center text-sm font-black flex-shrink-0">
+              {user.name?.charAt(0).toUpperCase() || 'A'}
             </div>
 
             <div className="min-w-0">
+
               <p className="text-sm font-semibold text-white truncate">
                 {user.name}
               </p>
@@ -143,9 +167,12 @@ export default function AdminLayout() {
               <p className="text-xs text-gray-400">
                 Administrator
               </p>
+
             </div>
 
           </div>
+
+          {/* LOGOUT */}
 
           <button
             onClick={handleLogout}
@@ -159,7 +186,7 @@ export default function AdminLayout() {
 
       </aside>
 
-      {/* Mobile Overlay */}
+      {/* MOBILE OVERLAY */}
 
       {sidebarOpen && (
         <div
@@ -168,11 +195,11 @@ export default function AdminLayout() {
         />
       )}
 
-      {/* Main Content */}
+      {/* MAIN CONTENT */}
 
       <div className="flex-1 flex flex-col min-w-0">
 
-        {/* Top Bar */}
+        {/* TOP BAR */}
 
         <header className="bg-white shadow-sm px-6 py-4 flex items-center justify-between sticky top-0 z-20">
 
@@ -200,7 +227,7 @@ export default function AdminLayout() {
 
         </header>
 
-        {/* Page Content */}
+        {/* PAGE CONTENT */}
 
         <main className="flex-1 p-6 overflow-auto">
           <Outlet />

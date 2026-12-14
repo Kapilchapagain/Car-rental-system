@@ -1,20 +1,54 @@
-// backend/models/User.js
+
 const mongoose = require('mongoose')
-const bcrypt   = require('bcryptjs')
+const bcrypt = require('bcryptjs')
 
 const schema = new mongoose.Schema({
-  name:     { type: String, required: true },
-  email:    { type: String, required: true, unique: true, lowercase: true },
-  password: { type: String, required: true, minlength: 6 },
-  role:     { type: String, enum: ['user','admin'], default: 'user' },
+  name: {
+    type: String,
+    required: true
+  },
+
+  email: {
+    type: String,
+    required: true,
+    unique: true,
+    lowercase: true
+  },
+
+  password: {
+    type: String,
+    required: true,
+    minlength: 6
+  },
+
+  role: {
+    type: String,
+    enum: ['user', 'admin'],
+    default: 'user'
+  },
+
+  // Password reset fields
+  resetPasswordToken: {
+    type: String,
+    select: false
+  },
+
+  resetPasswordExpires: {
+    type: Date,
+    select: false
+  }
+
 }, { timestamps: true })
 
+// Hash password before saving.
 schema.pre('save', async function(next) {
   if (!this.isModified('password')) return next()
+
   this.password = await bcrypt.hash(this.password, 10)
   next()
 })
 
+// Compare password.
 schema.methods.matchPassword = function(pwd) {
   return bcrypt.compare(pwd, this.password)
 }
