@@ -1,208 +1,251 @@
-# 🚗 ZoomCar — Full MERN Stack App
+# ZoomCar – Car Rental System
 
-A complete car marketplace with **Admin Panel**, **Checkout**, **Blog**, **Orders** and full **Auth**.
+ZoomCar is a MERN-stack car rental web application. Customers can browse vehicles, check availability for selected rental dates, place bookings, and view their orders. Administrators can manage vehicles, bookings, users, blog posts, and payment records through a separate admin area.
 
----
+> **Project status:** The frontend production build, MongoDB connection, backend health endpoint, password-recovery flow, role-based route protection, and responsive layouts have been tested. Payment gateway sandbox availability should be checked before a live demonstration. This project should not be treated as production-ready without a further security review.
 
-## 📁 Full Project Structure
+## Features
 
-```
+### Customer
+
+- Register, log in, and log out.
+- Forgot-password and password-reset flow using email.
+- Browse vehicles and view individual vehicle details.
+- Search and filter available vehicles.
+- Select rental dates and check vehicle availability.
+- Add vehicles to the cart and proceed to checkout.
+- Place rental bookings and view personal orders.
+- View and update profile details and change the account password.
+
+### Administrator
+
+- Separate administrator access with role-based route protection.
+- Dashboard showing vehicle, booking, user, blog, and payment information.
+- Create, update, and delete vehicle listings.
+- View and manage customer bookings and booking statuses.
+- Manage users while protecting the administrator account.
+- Mark eligible cash-on-delivery (COD) orders as paid after receiving payment.
+- Create, update, and delete blog posts.
+- View and update administrator profile details.
+
+### Booking and payment
+
+- Rental-date availability checks to prevent overlapping active bookings.
+- Booking and payment statuses are tracked separately.
+- COD, eSewa, and Khalti payment flows are included in the application.
+- Online payment verification is handled by backend endpoints.
+
+**Payment note:** Gateway sandbox access depends on network connectivity and the relevant sandbox credentials. Test the gateway you plan to demonstrate before the presentation. Do not put live payment credentials in this README or commit them to Git.
+
+## Technology Stack
+
+| Area | Technologies |
+|---|---|
+| Frontend | React, Vite, Tailwind CSS, React Router, Axios |
+| Backend | Node.js, Express.js (CommonJS) |
+| Database | MongoDB Atlas, Mongoose |
+| Authentication | JSON Web Tokens (JWT), password hashing, protected routes |
+| Email | Nodemailer with SMTP |
+| Icons and charts | Lucide React, Recharts |
+| Payment integrations | COD, eSewa, Khalti |
+
+## Project Structure
+
+The project is divided into separate frontend and backend applications:
+
+```text
 zoomcar/
+├── backend/
+│   ├── controllers/       # Request handlers and business logic
+│   ├── models/            # Mongoose database models
+│   ├── routes/            # Express API routes
+│   ├── middleware/        # Authentication and authorization middleware
+│   ├── server.js          # Express application entry point
+│   ├── package.json
+│   └── .env               # Local environment variables (not committed)
 │
 ├── frontend/
-│   └── src/
-│       ├── components/
-│       │   ├── Navbar/
-│       │   │   ├── Navbar.jsx          ← Top nav, user menu, cart badge
-│       │   │   └── CartDropdown.jsx    ← Slide-out cart
-│       │   ├── Hero/
-│       │   │   └── Hero.jsx            ← Full-screen hero + search
-│       │   ├── Brands/
-│       │   │   └── BrandsSection.jsx
-│       │   ├── CarCard/
-│       │   │   └── CarCard.jsx         ← Car listing card + wishlist
-│       │   ├── Vehicles/
-│       │   │   └── VehicleSection.jsx  ← Filtered grid + pagination (live API)
-│       │   ├── Shop/
-│       │   │   └── ShopSection.jsx     ← Categories + Model Y banner
-│       │   └── Footer/
-│       │       └── Footer.jsx
-│       │
-│       ├── context/
-│       │   ├── AuthContext.jsx         ← Login/register/logout state
-│       │   └── CartContext.jsx         ← Cart + wishlist state
-│       │
-│       ├── pages/
-│       │   ├── HomePage.jsx
-│       │   ├── InventoryPage.jsx
-│       │   ├── CarDetailPage.jsx       ← Single car view + Book Now
-│       │   ├── CheckoutPage.jsx        ← 2-step checkout (details → payment)
-│       │   ├── OrdersPage.jsx          ← User's order history
-│       │   ├── BlogPage.jsx            ← Blog list + blog detail
-│       │   ├── ContactPage.jsx         ← Contact form
-│       │   ├── AuthPages.jsx           ← Login + Register
-│       │   └── admin/
-│       │       ├── AdminLayout.jsx     ← Sidebar layout for admin
-│       │       ├── AdminDashboard.jsx  ← Stats + recent orders
-│       │       ├── AdminCars.jsx       ← Add / Edit / Delete cars
-│       │       ├── AdminOrders.jsx     ← View + update order status
-│       │       ├── AdminBlogs.jsx      ← Write / edit / delete blog posts
-│       │       └── AdminUsers.jsx      ← View users, change roles, delete
-│       │
-│       ├── utils/
-│       │   └── api.js                  ← Axios instance (auto adds JWT token)
-│       │
-│       └── App.jsx                     ← All routes defined here
+│   ├── src/
+│   │   ├── components/    # Reusable UI components
+│   │   ├── context/       # React context providers
+│   │   ├── pages/         # Customer and administrator pages
+│   │   ├── utils/         # API utilities
+│   │   └── ...
+│   ├── package.json
+│   └── .env               # Optional frontend environment settings
 │
-└── backend/
-    ├── config/
-    │   └── db.js                       ← MongoDB connect
-    ├── models/
-    │   ├── Car.js
-    │   ├── User.js
-    │   ├── Order.js
-    │   └── Blog.js
-    ├── controllers/
-    │   ├── authController.js
-    │   ├── carController.js
-    │   ├── orderController.js
-    │   ├── blogController.js
-    │   └── userController.js
-    ├── routes/
-    │   ├── authRoutes.js
-    │   ├── carRoutes.js
-    │   ├── orderRoutes.js
-    │   ├── blogRoutes.js
-    │   └── userRoutes.js
-    ├── middleware/
-    │   └── auth.js                     ← JWT protect + adminOnly
-    ├── createAdmin.js                  ← Run once to create admin account
-    └── server.js                       ← Entry point
+└── README.md
 ```
 
----
+This is a simplified overview; individual files and folders may vary as the project evolves.
 
-## 🚀 Setup — Step by Step
+## Requirements
 
-### 1. Install MongoDB
-Download and start: https://www.mongodb.com/try/download/community
+Install the following before running the project:
 
-### 2. Setup Backend
+- Node.js and npm.
+- A MongoDB Atlas cluster or another compatible MongoDB deployment.
+- Git (optional, for cloning and version control).
+
+## Installation and Setup
+
+### 1. Clone the repository
+
+```bash
+git clone <YOUR_REPOSITORY_URL>
+cd zoomcar
+```
+
+Replace `<YOUR_REPOSITORY_URL>` with the URL of your ZoomCar repository.
+
+### 2. Install backend dependencies
 
 ```bash
 cd backend
 npm install
-
-# Create your .env file
-cp .env.example .env
 ```
 
-Edit `.env`:
-```
-MONGO_URI=mongodb://localhost:27017/zoomcar
+Create a `backend/.env` file. Add the values required by your backend configuration. At minimum, the application uses settings for the MongoDB connection, JWT signing, frontend origin, and email delivery. A typical configuration may look like this:
+
+```env
 PORT=5000
-JWT_SECRET=make_this_a_long_random_string_123456
+MONGO_URI=your_mongodb_connection_string
+JWT_SECRET=your_long_random_secret
 CLIENT_URL=http://localhost:3000
+
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_USER=your_email_address
+SMTP_PASS=your_email_app_password
+MAIL_FROM="ZoomCar Support <your_email_address>"
 ```
+
+Use the exact variable names expected by your local backend code. If your project uses additional eSewa or Khalti configuration variables, add those locally as defined in the payment configuration. Never commit `.env` files, database passwords, JWT secrets, SMTP app passwords, or payment keys.
+
+Start the backend:
 
 ```bash
-# Create your admin account (run ONCE)
-node createAdmin.js
-
-# Start the backend
 npm run dev
-# → http://localhost:5000
 ```
 
-### 3. Setup Frontend
+The backend is configured to use port `5000` in the local development setup. A health endpoint is available at:
+
+```text
+http://localhost:5000/api/health
+```
+
+A successful response currently looks like:
+
+```json
+{
+  "status": "Server is running ✅"
+}
+```
+
+### 3. Install frontend dependencies
+
+Open another terminal:
 
 ```bash
 cd frontend
 npm install
-npm run dev
-# → http://localhost:3000
 ```
 
-### 4. Login as Admin
+Start the Vite development server:
 
-Go to **http://localhost:3000/login** and use:
-- Email: `admin@zoomcar.com`
-- Password: `admin123`
+```bash
+npm run dev
+```
 
-You'll be redirected to `/admin` automatically.
+The local frontend development address is:
 
----
+```text
+http://localhost:3000
+```
 
-## 🔌 All API Endpoints
+The Vite development configuration proxies `/api` requests to the backend at `http://localhost:5000`.
 
-### Auth
-| Method | URL | Auth | Description |
-|--------|-----|------|-------------|
-| POST | /api/auth/register | No | Register |
-| POST | /api/auth/login | No | Login → returns JWT token |
-| GET | /api/auth/me | Yes | Get logged-in user |
+## Useful Commands
 
-### Cars
-| Method | URL | Auth | Description |
-|--------|-----|------|-------------|
-| GET | /api/cars | No | List all (supports ?condition=New&brand=BMW&page=1) |
-| GET | /api/cars/:id | No | Get one car |
-| POST | /api/cars | Admin | Create car |
-| PUT | /api/cars/:id | Admin | Update car |
-| DELETE | /api/cars/:id | Admin | Delete car |
+Run these commands from the relevant application directory.
 
-### Orders
-| Method | URL | Auth | Description |
-|--------|-----|------|-------------|
-| POST | /api/orders | User | Place order |
-| GET | /api/orders/myorders | User | My orders |
-| GET | /api/orders | Admin | All orders (supports ?status=pending) |
-| PUT | /api/orders/:id/status | Admin | Update order status |
-| DELETE | /api/orders/:id | Admin | Delete order |
+### Backend
 
-### Blogs
-| Method | URL | Auth | Description |
-|--------|-----|------|-------------|
-| GET | /api/blogs | No | All posts |
-| GET | /api/blogs/:id | No | Single post |
-| POST | /api/blogs | Admin | Create post |
-| PUT | /api/blogs/:id | Admin | Update post |
-| DELETE | /api/blogs/:id | Admin | Delete post |
+```bash
+npm install
+npm run dev
+```
 
-### Users
-| Method | URL | Auth | Description |
-|--------|-----|------|-------------|
-| GET | /api/users | Admin | All users |
-| PUT | /api/users/:id/role | Admin | Change role |
-| DELETE | /api/users/:id | Admin | Delete user |
+### Frontend
 
----
+```bash
+npm install
+npm run dev
+npm run build
+```
 
-## ✨ Features
+The frontend production build is generated in `frontend/dist/`.
 
-### Public Site
-- 🏠 **Home** — Hero search, brand carousel, car grid, shop section
-- 🚗 **Inventory** — Filter by condition/brand/price, sort, paginate
-- 🔍 **Car Detail** — Full specs + Book Now / Add to Cart
-- 🛒 **Cart** — Dropdown with remove + total
-- 💳 **Checkout** — 2-step: personal details → payment (card or cash)
-- 📦 **My Orders** — Order history with status badges
-- 📝 **Blog** — List + full post view
-- 📞 **Contact** — Contact form
-- 🔐 **Auth** — Login + Register with JWT
+## Main API Routes
 
-### Admin Panel (`/admin`)
-- 📊 **Dashboard** — Stats: total cars, orders, users, blogs + recent orders table
-- 🚗 **Cars** — Add/Edit/Delete with full form modal + search + pagination
-- 📦 **Orders** — View all orders, expand details, update status via dropdown
-- ✍️ **Blog** — Write/Edit/Delete posts with rich text content
-- 👥 **Users** — View all users, promote to admin / demote, delete
+The backend groups its API under `/api`.
 
----
+| Area | Endpoint | Purpose |
+|---|---|---|
+| Authentication | `/api/auth/register` | Register a customer |
+| Authentication | `/api/auth/login` | Log in |
+| Authentication | `/api/auth/me` | Get the current authenticated user |
+| Authentication | `/api/auth/forgot-password` | Request a password-reset email |
+| Authentication | `/api/auth/reset-password/:token` | Reset a password using a valid token |
+| Authentication | `/api/auth/profile` | Update the authenticated user's profile |
+| Authentication | `/api/auth/change-password` | Change the authenticated user's password |
+| Cars | `/api/cars` | Retrieve vehicle listings |
+| Orders | `/api/orders` | Create a booking or retrieve administrator booking records, depending on method and access |
+| Orders | `/api/orders/myorders` | Retrieve the authenticated customer's orders |
+| Orders | `/api/orders/verify-esewa` | Verify an eSewa payment |
+| Orders | `/api/orders/verify-khalti` | Verify a Khalti payment |
+| Orders | `/api/orders/dashboard-stats` | Retrieve administrator dashboard statistics |
+| Users | `/api/users` | Administrator user management |
+| Blogs | `/api/blogs` | Retrieve and manage blog posts, subject to route permissions |
 
-## 💡 Tips
+Protected endpoints require authentication. Administrator endpoints additionally require administrator authorization. Check the corresponding backend route files for the complete methods, request bodies, and access rules.
 
-- **Make someone admin:** Run `node createAdmin.js` or use Admin Panel → Users → click 🛡️
-- **Add cars:** Go to `/admin/cars` → click "+ Add Car"
-- **Write a blog post:** Go to `/admin/blogs` → click "+ New Post"
-- **Car images:** Paste any image URL (Unsplash, Cloudinary, etc.) in the Image URL field
+## Security and Configuration Notes
+
+- Keep `.env` files out of version control.
+- Use strong, unique values for JWT and database credentials.
+- Restrict the MongoDB Atlas IP access list to trusted addresses; avoid leaving unrestricted access enabled.
+- Use HTTPS and appropriate security controls before public deployment.
+- Configure email SMTP and payment gateway credentials privately.
+- The backend dependency audit previously reported critical advisories in the MongoDB Node.js driver dependency tree. Dependencies have intentionally not been force-upgraded during final testing to avoid introducing unverified breaking changes. Review and resolve these advisories before deploying the application publicly.
+
+## Testing Checklist
+
+The following items have been reported as tested during development:
+
+- [x] Frontend production build completes successfully.
+- [x] MongoDB Atlas connection succeeds.
+- [x] Backend health endpoint responds successfully.
+- [x] Forgot-password email and password-reset flow work.
+- [x] Customer and administrator protected routes enforce role access.
+- [x] Responsive layouts have been checked at mobile, tablet, and desktop widths.
+- [x] Administrator vehicle, booking, user, and blog management features work.
+- [x] COD orders can be marked as paid by an administrator when eligible.
+
+Profile editing and the final end-to-end regression test should be completed before the final presentation. Re-test eSewa and Khalti sandbox connectivity on the presentation network.
+
+## Screenshots
+
+Add application screenshots here before publishing the repository. Suggested screenshots:
+
+- Home page
+- Vehicle listing and vehicle details
+- Cart and checkout
+- Customer orders and profile
+- Administrator dashboard
+- Vehicle, booking, user, and blog management screens
+
+## License
+
+Add the license and ownership information required by your institution or project team before publishing this repository.
