@@ -23,19 +23,25 @@ const PAYMENT_COLORS = {
   refunded: 'bg-purple-100 text-purple-700'
 }
 
-const formatPrice = (price) =>
+const REFUND_COLORS = {
+  not_required: 'bg-gray-100 text-gray-600',
+  pending: 'bg-orange-100 text-orange-700',
+  refunded: 'bg-purple-100 text-purple-700'
+}
+
+const formatPrice = price =>
   `Rs. ${Number(price || 0).toLocaleString('en-IN')}`
 
 function formatDate(date) {
   if (!date) return 'Not available'
 
-  const parsedDate = new Date(date)
+  const parsed = new Date(date)
 
-  if (Number.isNaN(parsedDate.getTime())) {
+  if (Number.isNaN(parsed.getTime())) {
     return 'Not available'
   }
 
-  return parsedDate.toLocaleDateString('en-NP', {
+  return parsed.toLocaleDateString('en-NP', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -46,13 +52,13 @@ function formatDate(date) {
 function formatDateTime(date) {
   if (!date) return 'Not available'
 
-  const parsedDate = new Date(date)
+  const parsed = new Date(date)
 
-  if (Number.isNaN(parsedDate.getTime())) {
+  if (Number.isNaN(parsed.getTime())) {
     return 'Not available'
   }
 
-  return parsedDate.toLocaleString('en-NP', {
+  return parsed.toLocaleString('en-NP', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -72,6 +78,16 @@ function getPaymentMethod(method) {
   return methods[method] || method || 'Not specified'
 }
 
+function getRefundStatus(status) {
+  const statuses = {
+    not_required: 'Not Required',
+    pending: 'Refund Pending',
+    refunded: 'Refund Completed'
+  }
+
+  return statuses[status] || 'Not Required'
+}
+
 export default function AdminOrders() {
   const [orders, setOrders] = useState([])
   const [total, setTotal] = useState(0)
@@ -81,8 +97,17 @@ export default function AdminOrders() {
   const [expanded, setExpanded] = useState(null)
 
   const [error, setError] = useState('')
-  const [updatingId, setUpdatingId] = useState(null)
   const [actionError, setActionError] = useState('')
+  const [successMessage, setSuccessMessage] = useState('')
+  const [updatingId, setUpdatingId] = useState(null)
+
+  // Cancellation dialog
+  const [cancelDialogOrder, setCancelDialogOrder] = useState(null)
+  const [cancellationReason, setCancellationReason] = useState('')
+
+  // Refund dialog
+  const [refundDialogOrder, setRefundDialogOrder] = useState(null)
+  const [refundReference, setRefundReference] = useState('')
 
   const PER = 10
   const totalPages = Math.max(1, Math.ceil(total / PER))
@@ -121,6 +146,7 @@ export default function AdminOrders() {
         if (active) {
           setOrders([])
           setTotal(0)
+
           setError(
             err.response?.data?.message ||
             'Unable to load orders. Please try again.'
@@ -145,28 +171,159 @@ export default function AdminOrders() {
   // UPDATE BOOKING STATUS
   // ============================================
 
-  async function updateStatus(id, status) {
+  async function updateStatus(id, status, reason = '') {
     setUpdatingId(id)
     setActionError('')
+    setSuccessMessage('')
 
     try {
       const { data } = await api.put(
         `/orders/${id}/status`,
-        { status }
+        {
+          status,
+          cancellationReason: reason
+        }
       )
 
       setOrders(prev =>
         prev.map(order =>
           order._id === id
-            ? { ...order, status: data.status }
+            ? { ...order, ...data }
             : order
         )
       )
+
+      if (status === 'cancelled') {
+        setSuccessMessage(
+          data.paymentStatus === 'paid'
+            ? 'Booking cancelled. Refund is now pending.'
+            : 'Booking cancelled successfully.'
+        )
+      } else if (status === 'confirmed') {
+        setSuccessMessage('Booking confirmed successfully.')
+      } else if (status === 'completed') {
+        setSuccessMessage('Rental marked as completed.')
+      }
+
+      return true
 
     } catch (err) {
       setActionError(
         err.response?.data?.message ||
         'Unable to update booking status.'
+      )
+
+      return false
+
+    } finally {
+      setUpdatingId(null)
+    }
+  }
+
+  // ============================================
+  // CONFIRM BOOKING
+  // ============================================
+
+  async function confirmBooking(order) {
+    await updateStatus(order._id, 'confirmed')
+  }
+
+  // ============================================
+  // MARK RENTAL AS COMPLETED
+  // ============================================
+
+  async function markCompleted(order) {
+    const confirmed = window.confirm(
+      'Has the customer returned the vehicle? Mark this rental as completed?'
+    )
+
+    if (!confirmed) return
+
+    await updateStatus(order._id, 'completed')
+  }
+
+  // ============================================
+  // OPEN CANCELLATION DIALOG
+  // ============================================
+
+  function openCancellationDialog(order) {
+    setCancellationReason('')
+    setActionError('')
+    setSuccessMessage('')
+    setCancelDialogOrder(order)
+  }
+
+  // ============================================
+  // CONFIRM BOOKING CANCELLATION
+  // ============================================
+
+  async function submitCancellation() {
+    const reason = cancellationReason.trim()
+
+    if (!reason) {
+      setActionError('Please provide a cancellation reason.')
+      return
+    }
+
+    if (reason.length > 500) {
+      setActionError(
+        'Cancellation reason cannot exceed 500 characters.'
+      )
+      return
+    }
+
+    const success = await updateStatus(
+      cancelDialogOrder._id,
+      'cancelled',
+      reason
+    )
+
+    if (success) {
+      setCancelDialogOrder(null)
+      setCancellationReason('')
+    }
+  }
+
+  // ============================================
+  // MARK COD PAYMENT AS PAID
+  // ============================================
+
+  async function markCodPaid(order) {
+    const confirmed = window.confirm(
+      'Have you actually received the cash payment?'
+    )
+
+    if (!confirmed) return
+
+    setUpdatingId(order._id)
+    setActionError('')
+    setSuccessMessage('')
+
+    try {
+      const { data } = await api.put(
+        `/orders/${order._id}/mark-paid`
+      )
+
+      setOrders(prev =>
+        prev.map(item =>
+          item._id === order._id
+            ? {
+                ...item,
+                ...data.order,
+                paymentStatus: data.paymentStatus
+              }
+            : item
+        )
+      )
+
+      setSuccessMessage(
+        'COD payment marked as paid successfully.'
+      )
+
+    } catch (err) {
+      setActionError(
+        err.response?.data?.message ||
+        'Unable to update payment status.'
       )
 
     } finally {
@@ -175,33 +332,69 @@ export default function AdminOrders() {
   }
 
   // ============================================
-  // MARK COD PAYMENT AS PAID
+  // OPEN REFUND DIALOG
   // ============================================
 
-  async function markCodPaid(id) {
-    setUpdatingId(id)
+  function openRefundDialog(order) {
+    setRefundReference('')
     setActionError('')
+    setSuccessMessage('')
+    setRefundDialogOrder(order)
+  }
+
+  // ============================================
+  // RECORD COMPLETED REFUND
+  // ============================================
+
+  async function submitRefund() {
+    const reference = refundReference.trim()
+
+    if (!reference) {
+      setActionError(
+        'Please enter the refund transaction reference.'
+      )
+      return
+    }
+
+    if (reference.length > 150) {
+      setActionError(
+        'Refund reference cannot exceed 150 characters.'
+      )
+      return
+    }
+
+    setUpdatingId(refundDialogOrder._id)
+    setActionError('')
+    setSuccessMessage('')
 
     try {
       const { data } = await api.put(
-        `/orders/${id}/mark-paid`
+        `/orders/${refundDialogOrder._id}/mark-refunded`,
+        {
+          refundReference: reference
+        }
       )
 
       setOrders(prev =>
         prev.map(order =>
-          order._id === id
+          order._id === refundDialogOrder._id
             ? {
                 ...order,
-                paymentStatus: data.paymentStatus
+                ...data.order
               }
             : order
         )
       )
 
+      setSuccessMessage('Refund recorded successfully.')
+
+      setRefundDialogOrder(null)
+      setRefundReference('')
+
     } catch (err) {
       setActionError(
         err.response?.data?.message ||
-        'Unable to update payment status.'
+        'Unable to record refund.'
       )
 
     } finally {
@@ -217,7 +410,13 @@ export default function AdminOrders() {
     setFilter(status)
     setPage(1)
     setExpanded(null)
+    setActionError('')
+    setSuccessMessage('')
   }
+
+  // ============================================
+  // RENDER
+  // ============================================
 
   return (
     <div>
@@ -238,7 +437,7 @@ export default function AdminOrders() {
 
       </div>
 
-      {/* STATUS FILTER TABS */}
+      {/* STATUS FILTERS */}
 
       <div className="flex gap-2 mb-5 flex-wrap">
 
@@ -260,7 +459,7 @@ export default function AdminOrders() {
 
       </div>
 
-      {/* ERROR MESSAGES */}
+      {/* ERROR MESSAGE */}
 
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 mb-5 text-sm">
@@ -274,11 +473,17 @@ export default function AdminOrders() {
         </div>
       )}
 
+      {/* SUCCESS MESSAGE */}
+
+      {successMessage && (
+        <div className="bg-green-50 border border-green-200 text-green-700 rounded-xl p-4 mb-5 text-sm">
+          {successMessage}
+        </div>
+      )}
+
       {/* ORDERS CONTAINER */}
 
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-
-        {/* LOADING */}
 
         {loading ? (
 
@@ -287,8 +492,6 @@ export default function AdminOrders() {
           </div>
 
         ) : orders.length === 0 ? (
-
-          /* EMPTY STATE */
 
           <div className="text-center py-16 text-gray-400">
             <p className="text-lg font-semibold">
@@ -302,8 +505,6 @@ export default function AdminOrders() {
 
         ) : (
 
-          /* BOOKING LIST */
-
           <div className="divide-y divide-gray-50">
 
             {orders.map(order => {
@@ -312,6 +513,40 @@ export default function AdminOrders() {
                 (sum, item) => sum + Number(item.price || 0),
                 0
               )
+
+              const refundStatus =
+                order.refundStatus || 'not_required'
+
+              const busy = updatingId === order._id
+
+              const canConfirm =
+                order.status === 'pending' &&
+                (
+                  order.paymentStatus === 'paid' ||
+                  (
+                    order.paymentMethod === 'cod' &&
+                    order.paymentStatus === 'pending'
+                  )
+                )
+
+              const canMarkPaid =
+                order.status === 'confirmed' &&
+                order.paymentMethod === 'cod' &&
+                order.paymentStatus === 'pending'
+
+              const canComplete =
+                order.status === 'confirmed' &&
+                order.paymentStatus === 'paid'
+
+              const canCancel = [
+                'pending',
+                'confirmed'
+              ].includes(order.status)
+
+              const canRecordRefund =
+                order.status === 'cancelled' &&
+                order.paymentStatus === 'paid' &&
+                refundStatus === 'pending'
 
               return (
 
@@ -323,8 +558,6 @@ export default function AdminOrders() {
                   {/* BOOKING HEADER */}
 
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-
-                    {/* CUSTOMER INFORMATION */}
 
                     <div>
 
@@ -342,8 +575,6 @@ export default function AdminOrders() {
 
                     </div>
 
-                    {/* AMOUNT AND STATUS */}
-
                     <div className="flex flex-wrap items-center gap-3 sm:gap-4">
 
                       <div className="sm:text-right">
@@ -359,31 +590,16 @@ export default function AdminOrders() {
                         </p>
                       </div>
 
-                      {/* BOOKING STATUS */}
+                      {/* STATUS BADGE - NO DROPDOWN */}
 
-                      <select
-                        value={order.status}
-                        disabled={updatingId === order._id}
-                        onChange={e =>
-                          updateStatus(order._id, e.target.value)
-                        }
-                        className={`text-xs font-bold px-3 py-2 rounded-xl border-2 border-transparent cursor-pointer focus:outline-none disabled:opacity-50 ${
+                      <span
+                        className={`text-xs font-bold px-3 py-2 rounded-xl capitalize ${
                           STATUS_COLORS[order.status] ||
                           'bg-gray-100 text-gray-600'
                         }`}
                       >
-                        {STATUSES.map(status => (
-                          <option
-                            key={status}
-                            value={status}
-                            className="bg-white text-gray-800 capitalize"
-                          >
-                            {status}
-                          </option>
-                        ))}
-                      </select>
-
-                      {/* EXPAND DETAILS */}
+                        {order.status}
+                      </span>
 
                       <button
                         onClick={() =>
@@ -404,13 +620,89 @@ export default function AdminOrders() {
 
                   </div>
 
-                  {/* EXPANDED BOOKING DETAILS */}
+                  {/* BOOKING ACTIONS */}
+
+                  <div className="flex flex-wrap gap-2 mt-4">
+
+                    {canConfirm && (
+                      <button
+                        type="button"
+                        onClick={() => confirmBooking(order)}
+                        disabled={busy}
+                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
+                      >
+                        {busy ? 'Updating...' : 'Confirm Booking'}
+                      </button>
+                    )}
+
+                    {canMarkPaid && (
+                      <button
+                        type="button"
+                        onClick={() => markCodPaid(order)}
+                        disabled={busy}
+                        className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
+                      >
+                        {busy ? 'Updating...' : 'Mark as Paid'}
+                      </button>
+                    )}
+
+                    {canComplete && (
+                      <button
+                        type="button"
+                        onClick={() => markCompleted(order)}
+                        disabled={busy}
+                        className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold rounded-lg disabled:opacity-50"
+                      >
+                        {busy ? 'Updating...' : 'Mark as Completed'}
+                      </button>
+                    )}
+
+                    {canCancel && (
+                      <button
+                        type="button"
+                        onClick={() => openCancellationDialog(order)}
+                        disabled={busy}
+                        className="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold rounded-lg border border-red-200 disabled:opacity-50"
+                      >
+                        Cancel Booking
+                      </button>
+                    )}
+
+                    {order.status === 'pending' &&
+                     order.paymentMethod !== 'cod' &&
+                     order.paymentStatus === 'pending' && (
+                      <span className="text-xs font-semibold text-yellow-700 bg-yellow-50 px-3 py-2 rounded-lg">
+                        Awaiting Online Payment
+                      </span>
+                    )}
+
+                    {order.paymentStatus === 'failed' && (
+                      <span className="text-xs font-semibold text-red-700 bg-red-50 px-3 py-2 rounded-lg">
+                        Payment Failed
+                      </span>
+                    )}
+
+                    {order.status === 'completed' && (
+                      <span className="text-xs font-semibold text-green-700 bg-green-50 px-3 py-2 rounded-lg">
+                        Rental Completed
+                      </span>
+                    )}
+
+                    {order.status === 'cancelled' && (
+                      <span className="text-xs font-semibold text-red-700 bg-red-50 px-3 py-2 rounded-lg">
+                        Booking Cancelled
+                      </span>
+                    )}
+
+                  </div>
+
+                  {/* EXPANDED DETAILS */}
 
                   {expanded === order._id && (
 
                     <div className="mt-5 pt-5 border-t border-gray-100">
 
-                      {/* VEHICLE DETAILS */}
+                      {/* VEHICLES */}
 
                       <div className="mb-6">
 
@@ -511,7 +803,7 @@ export default function AdminOrders() {
 
                       </div>
 
-                      {/* CUSTOMER CONTACT AND ADDRESS */}
+                      {/* CUSTOMER CONTACT */}
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-5">
 
@@ -556,7 +848,7 @@ export default function AdminOrders() {
 
                       </div>
 
-                      {/* PAYMENT DETAILS */}
+                      {/* PAYMENT INFORMATION */}
 
                       <div className="bg-gray-50 rounded-xl p-4 mb-5">
 
@@ -564,7 +856,7 @@ export default function AdminOrders() {
                           Payment Information
                         </p>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
 
                           <div>
                             <p className="text-xs text-gray-400 mb-1">
@@ -603,30 +895,89 @@ export default function AdminOrders() {
 
                         </div>
 
-                        {/* MARK COD PAYMENT AS PAID */}
+                      </div>
 
-                        {order.paymentMethod === 'cod' &&
-                         order.paymentStatus === 'pending' &&
-                         ['confirmed', 'completed'].includes(order.status) && (
+                      {/* CANCELLATION INFORMATION */}
 
-                          <div className="flex justify-end mt-4">
+                      {order.status === 'cancelled' &&
+                       order.cancellationReason && (
 
-                            <button
-                              type="button"
-                              onClick={() => markCodPaid(order._id)}
-                              disabled={updatingId === order._id}
-                              className="px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold rounded-xl disabled:opacity-50 transition-colors"
-                            >
-                              {updatingId === order._id
-                                ? 'Updating...'
-                                : 'Mark as Paid'}
-                            </button>
+                        <div className="bg-red-50 border border-red-100 rounded-xl p-4 mb-5">
+
+                          <p className="text-xs font-bold text-red-700 uppercase mb-2">
+                            Cancellation Reason
+                          </p>
+
+                          <p className="text-sm text-red-800">
+                            {order.cancellationReason}
+                          </p>
+
+                        </div>
+
+                      )}
+
+                      {/* REFUND INFORMATION */}
+
+                      {order.status === 'cancelled' &&
+                       order.paymentStatus === 'paid' && (
+
+                        <div className="bg-orange-50 border border-orange-100 rounded-xl p-4 mb-5">
+
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+
+                            <div>
+
+                              <p className="text-xs font-bold text-orange-800 uppercase mb-2">
+                                Refund Information
+                              </p>
+
+                              <span
+                                className={`inline-block text-xs font-bold px-3 py-1 rounded-full ${
+                                  REFUND_COLORS[refundStatus] ||
+                                  REFUND_COLORS.not_required
+                                }`}
+                              >
+                                {getRefundStatus(refundStatus)}
+                              </span>
+
+                            </div>
+
+                            {canRecordRefund && (
+
+                              <button
+                                type="button"
+                                onClick={() => openRefundDialog(order)}
+                                disabled={busy}
+                                className="px-4 py-2.5 bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold rounded-xl disabled:opacity-50"
+                              >
+                                Record Completed Refund
+                              </button>
+
+                            )}
 
                           </div>
 
-                        )}
+                          {order.refundReference && (
+                            <p className="text-sm text-orange-900 mt-3 break-all">
+                              Refund Reference: {order.refundReference}
+                            </p>
+                          )}
 
-                      </div>
+                          {order.refundProcessedAt && (
+                            <p className="text-xs text-orange-800 mt-2">
+                              Processed: {formatDateTime(order.refundProcessedAt)}
+                            </p>
+                          )}
+
+                          {canRecordRefund && (
+                            <p className="text-xs text-orange-800 mt-3">
+                              Process the actual refund through the relevant payment method before recording it here.
+                            </p>
+                          )}
+
+                        </div>
+
+                      )}
 
                       {/* ORDER SUMMARY */}
 
@@ -688,7 +1039,7 @@ export default function AdminOrders() {
               <button
                 onClick={() => setPage(p => Math.max(1, p - 1))}
                 disabled={page === 1}
-                className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:border-red-300 disabled:opacity-40 transition-all"
+                className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:border-red-300 disabled:opacity-40"
               >
                 Prev
               </button>
@@ -696,7 +1047,7 @@ export default function AdminOrders() {
               <button
                 onClick={() => setPage(p => Math.min(totalPages, p + 1))}
                 disabled={page === totalPages}
-                className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:border-red-300 disabled:opacity-40 transition-all"
+                className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:border-red-300 disabled:opacity-40"
               >
                 Next
               </button>
@@ -708,6 +1059,172 @@ export default function AdminOrders() {
         )}
 
       </div>
+
+      {/* ========================================
+          CANCELLATION DIALOG
+      ======================================== */}
+
+      {cancelDialogOrder && (
+
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-xl p-6">
+
+            <h2 className="text-xl font-bold text-gray-900">
+              Cancel Booking
+            </h2>
+
+            <p className="text-sm text-gray-500 mt-2">
+              Booking #{cancelDialogOrder._id?.slice(-10)}
+            </p>
+
+            {cancelDialogOrder.paymentStatus === 'paid' && (
+              <div className="bg-orange-50 border border-orange-200 rounded-xl p-3 mt-4">
+
+                <p className="text-sm text-orange-800 font-semibold">
+                  Payment received: {formatPrice(cancelDialogOrder.total)}
+                </p>
+
+                <p className="text-xs text-orange-700 mt-1">
+                  The payment will remain Paid and the refund will become Pending.
+                </p>
+
+              </div>
+            )}
+
+            <label className="block text-sm font-semibold text-gray-700 mt-5 mb-2">
+              Cancellation Reason *
+            </label>
+
+            <textarea
+              value={cancellationReason}
+              onChange={e => setCancellationReason(e.target.value)}
+              rows={4}
+              maxLength={500}
+              placeholder="Enter the reason for cancelling this booking..."
+              className="w-full border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-red-500 resize-none"
+            />
+
+            <p className="text-xs text-gray-400 text-right mt-1">
+              {cancellationReason.length}/500
+            </p>
+
+            <div className="flex flex-col sm:flex-row justify-end gap-3 mt-5">
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCancelDialogOrder(null)
+                  setCancellationReason('')
+                  setActionError('')
+                }}
+                disabled={updatingId === cancelDialogOrder._id}
+                className="px-5 py-2.5 border border-gray-200 rounded-xl text-sm font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Keep Booking
+              </button>
+
+              <button
+                type="button"
+                onClick={submitCancellation}
+                disabled={
+                  updatingId === cancelDialogOrder._id ||
+                  !cancellationReason.trim()
+                }
+                className="px-5 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-sm font-semibold disabled:opacity-50"
+              >
+                {updatingId === cancelDialogOrder._id
+                  ? 'Cancelling...'
+                  : 'Confirm Cancellation'}
+              </button>
+
+            </div>
+
+          </div>
+
+        </div>
+
+      )}
+
+      {/* ========================================
+          REFUND COMPLETION DIALOG
+      ======================================== */}
+
+      {refundDialogOrder && (
+
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-xl p-6">
+
+            <h2 className="text-xl font-bold text-gray-900">
+              Record Completed Refund
+            </h2>
+
+            <p className="text-sm text-gray-500 mt-2">
+              Booking #{refundDialogOrder._id?.slice(-10)}
+            </p>
+
+            <div className="bg-purple-50 border border-purple-200 rounded-xl p-3 mt-4">
+
+              <p className="text-sm font-semibold text-purple-800">
+                Refund Amount: {formatPrice(refundDialogOrder.total)}
+              </p>
+
+              <p className="text-xs text-purple-700 mt-1">
+                Continue only after the customer has actually received the refund.
+              </p>
+
+            </div>
+
+            <label className="block text-sm font-semibold text-gray-700 mt-5 mb-2">
+              Refund Transaction Reference *
+            </label>
+
+            <input
+              type="text"
+              value={refundReference}
+              onChange={e => setRefundReference(e.target.value)}
+              maxLength={150}
+              placeholder="Enter refund transaction ID or reference"
+              className="w-full border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-purple-500"
+            />
+
+            <div className="flex flex-col sm:flex-row justify-end gap-3 mt-6">
+
+              <button
+                type="button"
+                onClick={() => {
+                  setRefundDialogOrder(null)
+                  setRefundReference('')
+                  setActionError('')
+                }}
+                disabled={updatingId === refundDialogOrder._id}
+                className="px-5 py-2.5 border border-gray-200 rounded-xl text-sm font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={submitRefund}
+                disabled={
+                  updatingId === refundDialogOrder._id ||
+                  !refundReference.trim()
+                }
+                className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-sm font-semibold disabled:opacity-50"
+              >
+                {updatingId === refundDialogOrder._id
+                  ? 'Saving...'
+                  : 'Confirm Refund'}
+              </button>
+
+            </div>
+
+          </div>
+
+        </div>
+
+      )}
 
     </div>
   )

@@ -1,8 +1,8 @@
-
 const crypto = require('crypto')
 const mongoose = require('mongoose')
 const Order = require('../models/Order')
 const Car = require('../models/Car')
+const { sendBookingReceiptEmail } = require('../utils/bookingReceiptEmail')
 
 // ============================================
 // PAYMENT SETTINGS
@@ -38,6 +38,18 @@ async function readJsonResponse(response) {
     return await response.json()
   } catch {
     return {}
+  }
+}
+
+// Email delivery must never undo or interrupt a verified payment.
+async function trySendBookingReceiptEmail(orderId) {
+  try {
+    await sendBookingReceiptEmail(orderId)
+  } catch (error) {
+    console.error(
+      'Booking receipt email error:',
+      error.message
+    )
   }
 }
 
@@ -227,6 +239,10 @@ async function recordVerifiedPayment(order, gatewayReference) {
       $set: {
         paymentStatus: 'paid',
         status: 'cancelled',
+        cancellationReason:
+          latestOrder.cancellationReason ||
+          'Online payment was received after the booking reservation expired or was cancelled.',
+        refundStatus: 'pending',
         gatewayReference
       }
     },
@@ -710,7 +726,6 @@ exports.create = async (req, res) => {
 // VERIFY ESEWA PAYMENT
 // ============================================
 
-
 exports.verifyEsewa = async (req, res) => {
   try {
     const { data } = req.body || {}
@@ -895,6 +910,10 @@ exports.verifyEsewa = async (req, res) => {
     }
 
     if (order.paymentStatus === 'paid') {
+      // Retry receipt delivery if an earlier email attempt failed.
+      // The email utility skips receipts that have already been sent.
+      await trySendBookingReceiptEmail(order._id)
+
       return res.json({
         message: 'Payment was already verified.',
         paymentStatus: 'paid',
@@ -913,9 +932,16 @@ exports.verifyEsewa = async (req, res) => {
     if (reservationExpired || alreadyCancelled) {
       order.paymentStatus = 'paid'
       order.status = 'cancelled'
+      order.cancellationReason =
+        order.cancellationReason ||
+        'Online payment was received after the booking reservation expired or was cancelled.'
+      order.refundStatus = 'pending'
       order.gatewayReference = result.ref_id
 
       await order.save()
+
+      // Payment is verified, but the expired/cancelled booking is not confirmed.
+      await trySendBookingReceiptEmail(order._id)
 
       return res.json({
         message: 'Payment was received, but the reservation has expired or been cancelled. Please contact support.',
@@ -932,6 +958,9 @@ exports.verifyEsewa = async (req, res) => {
     order.gatewayReference = result.ref_id
 
     await order.save()
+
+    // Send the receipt only after eSewa verification and order save succeed.
+    await trySendBookingReceiptEmail(order._id)
 
     return res.json({
       message: 'Payment verified successfully',
@@ -950,11 +979,9 @@ exports.verifyEsewa = async (req, res) => {
   }
 }
 
-
 // ============================================
 // VERIFY KHALTI PAYMENT
 // ============================================
-
 
 exports.verifyKhalti = async (req, res) => {
   try {
@@ -1049,6 +1076,10 @@ exports.verifyKhalti = async (req, res) => {
           message: 'Order no longer exists'
         })
       }
+
+      // Send/retry the receipt only after Khalti confirms the payment.
+      // For a late payment, the receipt explains that refund review is needed.
+      await trySendBookingReceiptEmail(updatedOrder._id)
 
       const bookingConfirmed = [
         'confirmed',
@@ -1146,7 +1177,14 @@ exports.verifyKhalti = async (req, res) => {
         {
           $set: {
             paymentStatus: 'refunded',
-            status: 'cancelled'
+            status: 'cancelled',
+            refundStatus: 'refunded',
+            refundReference:
+              khaltiData.refund_id ||
+              khaltiData.transaction_id ||
+              order.gatewayReference ||
+              null,
+            refundProcessedAt: new Date()
           }
         },
         {
@@ -1201,8 +1239,6 @@ exports.verifyKhalti = async (req, res) => {
     })
   }
 }
-
-
 
 // ============================================
 // GET LOGGED-IN USER'S ORDERS
@@ -1469,7 +1505,12 @@ exports.getDashboardStats = async (req, res) => {
 
 exports.updateStatus = async (req, res) => {
   try {
-    const { status } = req.body
+    const { status } = req.body || {}
+
+    const cancellationReason =
+      typeof req.body?.cancellationReason === 'string'
+        ? req.body.cancellationReason.trim()
+        : ''
 
     const allowedStatuses = [
       'pending',
@@ -1480,7 +1521,171 @@ exports.updateStatus = async (req, res) => {
 
     if (!allowedStatuses.includes(status)) {
       return res.status(400).json({
-        message: 'Invalid order status'
+        message: 'Invalid booking status.'
+      })
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        message: 'Invalid order ID.'
+      })
+    }
+
+    const order = await Order.findById(req.params.id)
+
+    if (!order) {
+      return res.status(404).json({
+        message: 'Order not found.'
+      })
+    }
+
+    // Do not reopen cancelled bookings.
+    if (order.status === 'cancelled') {
+      return res.status(400).json({
+        message: 'Cancelled bookings cannot be reopened.'
+      })
+    }
+
+    // Completed bookings are final.
+    if (order.status === 'completed') {
+      return res.status(400).json({
+        message: 'This rental has already been completed.'
+      })
+    }
+
+    // Do not move confirmed bookings backwards.
+    if (
+      status === 'pending' &&
+      order.status !== 'pending'
+    ) {
+      return res.status(400).json({
+        message: 'A booking cannot be moved back to pending.'
+      })
+    }
+
+    // ========================================
+    // CONFIRM BOOKING
+    // ========================================
+
+    if (status === 'confirmed') {
+
+      if (
+        ['failed', 'refunded'].includes(order.paymentStatus)
+      ) {
+        return res.status(400).json({
+          message: 'Failed or refunded bookings cannot be confirmed.'
+        })
+      }
+
+      // Online payment must be successfully verified.
+      if (
+        ONLINE_PAYMENT_METHODS.includes(order.paymentMethod) &&
+        order.paymentStatus !== 'paid'
+      ) {
+        return res.status(400).json({
+          message: 'Please wait for successful online payment verification.'
+        })
+      }
+
+      // COD bookings can be confirmed before payment.
+      order.status = 'confirmed'
+    }
+
+    // ========================================
+    // COMPLETE RENTAL
+    // ========================================
+
+    else if (status === 'completed') {
+
+      if (order.status !== 'confirmed') {
+        return res.status(400).json({
+          message: 'Only confirmed bookings can be completed.'
+        })
+      }
+
+      if (order.paymentStatus !== 'paid') {
+        return res.status(400).json({
+          message: 'Payment must be completed before completing the rental.'
+        })
+      }
+
+      order.status = 'completed'
+    }
+
+    // ========================================
+    // CANCEL BOOKING
+    // ========================================
+
+    else if (status === 'cancelled') {
+
+      if (order.paymentStatus === 'paid') {
+
+        if (!cancellationReason) {
+          return res.status(400).json({
+            message: 'Please provide a cancellation reason.'
+          })
+        }
+
+        if (cancellationReason.length > 500) {
+          return res.status(400).json({
+            message: 'Cancellation reason cannot exceed 500 characters.'
+          })
+        }
+
+        // Payment remains paid until an actual refund occurs.
+        order.refundStatus = 'pending'
+
+        order.cancellationReason = cancellationReason
+
+      } else {
+        // No refund is required for unpaid bookings.
+        order.refundStatus = 'not_required'
+
+        order.cancellationReason = cancellationReason
+      }
+
+      order.status = 'cancelled'
+    }
+
+    await order.save()
+
+    return res.json(order)
+
+  } catch (error) {
+    console.error('Update order status error:', error)
+
+    return res.status(500).json({
+      message: 'Unable to update booking status.'
+    })
+  }
+}
+
+// ============================================
+// ADMIN: MARK A PAID, CANCELLED ORDER AS REFUNDED
+// ============================================
+
+exports.markRefunded = async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        message: 'Invalid order ID'
+      })
+    }
+
+    const refundReference =
+      typeof req.body?.refundReference === 'string'
+        ? req.body.refundReference.trim()
+        : ''
+
+    if (!refundReference) {
+      return res.status(400).json({
+        message: 'Please provide the refund transaction reference.'
+      })
+    }
+
+    if (refundReference.length > 150) {
+      return res.status(400).json({
+        message: 'Refund reference cannot exceed 150 characters.'
       })
     }
 
@@ -1492,31 +1697,53 @@ exports.updateStatus = async (req, res) => {
       })
     }
 
-    // Online payments must be verified first.
-    if (
-      ['confirmed', 'completed'].includes(status) &&
-      ONLINE_PAYMENT_METHODS.includes(order.paymentMethod) &&
-      order.paymentStatus !== 'paid'
-    ) {
+    if (order.status !== 'cancelled') {
       return res.status(400).json({
-        message: 'Online payment must be verified first'
+        message: 'Only cancelled bookings can be marked as refunded.'
       })
     }
 
-    order.status = status
+    if (order.paymentStatus !== 'paid') {
+      return res.status(400).json({
+        message: 'Only paid bookings can be marked as refunded.'
+      })
+    }
+
+    if (order.refundStatus === 'refunded') {
+      return res.status(400).json({
+        message: 'This booking has already been marked as refunded.'
+      })
+    }
+
+    if (order.refundStatus !== 'pending') {
+      return res.status(400).json({
+        message: 'This booking does not have a pending refund.'
+      })
+    }
+
+    // This endpoint records a refund that has already been processed
+    // outside ZoomCar. It does not send money to the payment gateway.
+    order.paymentStatus = 'refunded'
+    order.refundStatus = 'refunded'
+    order.refundReference = refundReference
+    order.refundProcessedAt = new Date()
 
     await order.save()
 
-    res.json(order)
+    return res.json({
+      message: 'Refund recorded successfully.',
+      paymentStatus: order.paymentStatus,
+      refundStatus: order.refundStatus,
+      refundReference: order.refundReference,
+      refundProcessedAt: order.refundProcessedAt,
+      order
+    })
 
   } catch (error) {
-    console.error(
-      'Update order status error:',
-      error.message
-    )
+    console.error('Mark refund error:', error)
 
-    res.status(400).json({
-      message: error.message
+    return res.status(500).json({
+      message: 'Unable to record refund.'
     })
   }
 }
@@ -1580,8 +1807,11 @@ exports.markCodPaid = async (req, res) => {
       })
     }
 
-    // Prevent unnecessary repeated updates.
+    // If already paid, retry the receipt if an earlier
+    // email attempt failed. The email service prevents duplicates.
     if (order.paymentStatus === 'paid') {
+      await trySendBookingReceiptEmail(order._id)
+
       return res.json({
         message: 'Payment is already marked as paid.',
         paymentStatus: order.paymentStatus
@@ -1600,9 +1830,13 @@ exports.markCodPaid = async (req, res) => {
       })
     }
 
+    // Update payment status.
     order.paymentStatus = 'paid'
 
     await order.save()
+
+    // Send receipt after payment is successfully saved.
+    await trySendBookingReceiptEmail(order._id)
 
     res.json({
       message: 'COD payment marked as paid successfully.',

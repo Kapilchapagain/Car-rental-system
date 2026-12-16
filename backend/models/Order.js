@@ -17,7 +17,6 @@ const orderSchema = new mongoose.Schema({
       ref: 'Car',
       required: true
     },
-
     price: {
       type: Number,
       required: true
@@ -29,12 +28,10 @@ const orderSchema = new mongoose.Schema({
     type: Date,
     required: true
   },
-
   rentalEndDate: {
     type: Date,
     required: true
   },
-
   rentalDays: {
     type: Number,
     required: true,
@@ -50,13 +47,16 @@ const orderSchema = new mongoose.Schema({
   // Booking status
   status: {
     type: String,
-    enum: [
-      'pending',
-      'confirmed',
-      'completed',
-      'cancelled'
-    ],
+    enum: ['pending', 'confirmed', 'completed', 'cancelled'],
     default: 'pending'
+  },
+
+  // Reason recorded when an administrator cancels a booking
+  cancellationReason: {
+    type: String,
+    trim: true,
+    maxlength: 500,
+    default: ''
   },
 
   // Customer address
@@ -78,13 +78,29 @@ const orderSchema = new mongoose.Schema({
   // Payment status
   paymentStatus: {
     type: String,
-    enum: [
-      'pending',
-      'paid',
-      'failed',
-      'refunded'
-    ],
+    enum: ['pending', 'paid', 'failed', 'refunded'],
     default: 'pending'
+  },
+
+  // Refund tracking
+  refundStatus: {
+    type: String,
+    enum: ['not_required', 'pending', 'refunded'],
+    default: 'not_required'
+  },
+
+  // Refund transaction reference
+  refundReference: {
+    type: String,
+    trim: true,
+    maxlength: 150,
+    default: null
+  },
+
+  // Date when refund was processed
+  refundProcessedAt: {
+    type: Date,
+    default: null
   },
 
   // Transaction ID
@@ -116,9 +132,37 @@ const orderSchema = new mongoose.Schema({
   reservationExpiresAt: {
     type: Date,
     default: null
+  },
+
+  // ============================================
+  // BOOKING RECEIPT EMAIL TRACKING
+  // ============================================
+
+  receiptEmailStatus: {
+    type: String,
+    enum: ['not_sent', 'sending', 'sent', 'failed'],
+    default: 'not_sent'
+  },
+
+  // Date when the receipt email was successfully sent
+  receiptEmailSentAt: {
+    type: Date,
+    default: null
+  },
+
+  // Prevent concurrent duplicate email attempts
+  receiptEmailClaimedAt: {
+    type: Date,
+    default: null
+  },
+
+  // Stores an error if email delivery fails
+  receiptEmailError: {
+    type: String,
+    maxlength: 300,
+    default: ''
   }
 
 }, { timestamps: true })
-
 
 module.exports = mongoose.model('Order', orderSchema)

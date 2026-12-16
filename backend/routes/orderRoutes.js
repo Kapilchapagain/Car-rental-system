@@ -20,9 +20,6 @@ router.post('/verify-khalti', protect, c.verifyKhalti)
 router.get('/myorders', protect, c.getMyOrders)
 
 
-
-
-
 // ============================================
 // ADMIN ROUTES
 // ============================================
@@ -38,9 +35,13 @@ router.get(
 // Get all orders
 router.get('/', protect, adminOnly, c.getAll)
 
-// Update order status
-router.put('/:id/status', protect, adminOnly, c.updateStatus)
-
+// Update booking status
+router.put(
+  '/:id/status',
+  protect,
+  adminOnly,
+  c.updateStatus
+)
 
 // Mark COD payment as paid
 router.put(
@@ -50,7 +51,20 @@ router.put(
   c.markCodPaid
 )
 
+// Record refund after it has actually been processed
+router.put(
+  '/:id/mark-refunded',
+  protect,
+  adminOnly,
+  c.markRefunded
+)
+
 // Delete order
-router.delete('/:id', protect, adminOnly, c.remove)
+router.delete(
+  '/:id',
+  protect,
+  adminOnly,
+  c.remove
+)
 
 module.exports = router
